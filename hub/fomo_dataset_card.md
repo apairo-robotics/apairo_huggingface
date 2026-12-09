@@ -48,7 +48,8 @@ from lerobot.datasets.lerobot_dataset import LeRobotDataset
 dataset = LeRobotDataset("apairo-robotics/fomo_traversability")
 frame = dataset[0]
 frame["observation.images.front"]           # (3, 600, 960) Basler camera
-frame["observation.traversability_mask"]    # (3, 600, 960) 1 driven / 0 seen, not driven / 255 no data
+frame["observation.traversability_mask"]    # (3, 600, 960) float32 = PNG value / 255: 1 driven -> 0.0039, 0 seen, not driven -> 0.0, 255 no data -> 1.0
+labels = (frame["observation.traversability_mask"][0] * 255).round().to(torch.uint8)   # back to 1 / 0 / 255
 frame["observation.state"]                  # [x, y, z, qx, qy, qz, qw] pose, relative to the episode start
 frame["observation.environment"]            # [snow_depth_m, air_temperature_c]
 frame["action"]                             # [linear_velocity, angular_velocity] command
@@ -68,6 +69,9 @@ frame["action"]                             # [linear_velocity, angular_velocity
   2025-01-29, is excluded: see Known issues).
 - The mask is stored as lossless PNG (`image`), not mp4 (`video`): video
   compression would corrupt the label values. Read any one channel.
+  `LeRobotDataset` returns it as float32 `(3, H, W)` divided by 255, so `== 1`
+  selects the *no data* pixels; multiply by 255 and round (line above) before
+  comparing to `1`, `0` or `255`.
 - The lidar *produces* the labels and the poses; it is not part of the
   published dataset.
 - Frames within the last 10 m of path are dropped (no corridor ahead to label).

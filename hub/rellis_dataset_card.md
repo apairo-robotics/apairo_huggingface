@@ -42,6 +42,16 @@ and its satellites. Source: `apairo_huggingface.rellis` (`apairo-rellis`).
 Masks are 3-channel PNG with the same value in every channel; read channel 0.
 They are stored at 960x600 (nearest-neighbour downscale of the 1920x1200 masks).
 
+Read through `LeRobotDataset`, an image feature comes back as float32 `(3, H, W)`
+equal to the PNG value divided by 255: in the traversability mask `1` driven reads
+`0.0039`, `0` reads `0.0` and `255` no data reads `1.0`, so `== 1` selects the
+*no data* pixels. Multiply by 255 and round before comparing, for the three image
+masks (`semantic_mask`, `traversability_mask`, `label_2d`):
+
+```python
+labels = (frame["observation.traversability_mask"][0] * 255).round().to(torch.uint8)   # back to 1 / 0 / 255
+```
+
 ## How the masks are made
 
 - **Calibration.** `T_camera_from_lidar` is the **inverse** of
