@@ -91,21 +91,26 @@ def load_poses(seq_dir: Path, key: str) -> tuple[np.ndarray, np.ndarray]:
 
 # ------------------------------------------------------------------ corridor
 
-def corridor_edges(traj, j, max_path, half_width, ground_offset, step_l=0.3):
+def corridor_edges(poses, j, max_path, half_width, ground_offset, step_l=0.3):
     """Left/right edges of the future footprint from frame j, world frame.
 
-    Future positions are interpolated linearly along arc length (poses at
-    ~10 Hz are far denser than the footprint width, so the corridor follows
-    curves smoothly) and offset laterally by ``half_width`` at ground height
-    (pose height + ``ground_offset``), for ``max_path`` metres of travel —
-    the same cap as ``forward_distance`` in the point labeler.
+    ``poses`` are the ``(n, 4, 4)`` sensor poses. Future positions are
+    interpolated linearly along arc length (poses at ~10 Hz are far denser than
+    the footprint width, so the corridor follows curves smoothly), for
+    ``max_path`` metres of travel -- the same cap as ``forward_distance`` in the
+    point labeler. Each edge is placed in the frame of the nearest pose:
+    ``half_width`` along its own y axis and ``ground_offset`` along its own z,
+    so the corridor lies on the ground under the vehicle whatever its attitude
+    (the world is the vehicle's frame at the first scan, not the gravity's).
     """
     empty = np.empty((0, 3))
-    pos = traj[j:]
+    poses = np.asarray(poses)[j:]
+    pos = poses[:, :3, 3]
     if len(pos) < 2:
         return empty, empty
     seg = np.linalg.norm(np.diff(pos[:, :2], axis=0), axis=1)
-    pos = pos[np.concatenate([[True], seg > 1e-3])]  # drop stationary duplicates
+    moving = np.concatenate([[True], seg > 1e-3])  # drop stationary duplicates
+    poses, pos = poses[moving], pos[moving]
     if len(pos) < 2:
         return empty, empty
     seg = np.linalg.norm(np.diff(pos[:, :2], axis=0), axis=1)
@@ -113,24 +118,18 @@ def corridor_edges(traj, j, max_path, half_width, ground_offset, step_l=0.3):
     end = int(np.searchsorted(path, max_path, side="right"))
     if end < 2:
         return empty, empty
-    pos, path = pos[:end], path[:end]
+    poses, pos, path = poses[:end], pos[:end], path[:end]
 
     s = np.arange(0.0, path[-1], step_l)
     if len(s) < 2:  # remaining path shorter than one step (robot stopping)
         return empty, empty
-    x = np.interp(s, path, pos[:, 0])
-    y = np.interp(s, path, pos[:, 1])
-    z = np.interp(s, path, pos[:, 2]) + ground_offset
-    dx, dy = np.gradient(x), np.gradient(y)
-    norm = np.hypot(dx, dy)
-    norm[norm == 0] = 1.0
-    lx, ly = -dy / norm, dx / norm  # unit left vector per sample
-    left = np.column_stack([x + half_width * lx, y + half_width * ly, z])
-    right = np.column_stack([x - half_width * lx, y - half_width * ly, z])
-    return left, right
+    centre = np.column_stack([np.interp(s, path, pos[:, d]) for d in range(3)])
+    rot = poses[np.rint(np.interp(s, path, np.arange(len(path)))).astype(int), :3, :3]
+    lateral, down = rot[:, :, 1], rot[:, :, 2] * ground_offset  # ground_offset < 0: below the sensor
+    return centre + half_width * lateral + down, centre - half_width * lateral + down
 
 
-def corridor_mask(traj, j, pose, uv_lidar, *, max_path, half_width, ground_offset,
+def corridor_mask(poses, j, pose, uv_lidar, *, max_path, half_width, ground_offset,
                   occlusion_bin_px=16, occlusion_margin=1.0) -> np.ndarray:
     """(H, W) bool — the future footprint corridor, rasterized as filled quads.
 
@@ -140,7 +139,7 @@ def corridor_mask(traj, j, pose, uv_lidar, *, max_path, half_width, ground_offse
     it: corridor hidden behind an obstacle stays unlabeled.
     """
     height, width = IMAGE_HEIGHT, IMAGE_WIDTH
-    left_w, right_w = corridor_edges(traj, j, max_path, half_width, ground_offset)
+    left_w, right_w = corridor_edges(poses, j, max_path, half_width, ground_offset)
     if len(left_w) < 2:
         return np.zeros((height, width), dtype=bool)
 
@@ -289,7 +288,7 @@ def label_sequence(seq_dir, *, poses_key: str = config.POSES, overwrite: bool = 
                     # The driven corridor on top: the robot passed there —
                     # strongest traversability evidence, denser than any ring.
                     mask[corridor_mask(
-                        traj[: run_end[i]], i, poses[i], uv,
+                        poses[: run_end[i]], i, poses[i], uv,
                         max_path=config.FORWARD_DISTANCE,
                         half_width=config.ROBOT_HALF_WIDTH,
                         ground_offset=config.GROUND_OFFSET,
