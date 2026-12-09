@@ -6,6 +6,7 @@ from .calibration import LIDAR_HEIGHT
 
 LIDAR = "robosense"
 CAMERA = "zedx_left"          # default camera: the forward ZED X left
+EXPORT_CAMERA = "basler"      # default camera of the LeRobot export: regular 100 ms ticks
 CAMERAS = ("zedx_left", "zedx_right", "basler")
 POSES = "kissicp_poses"       # per-scan T_world_lidar, written by KISS-ICP
 TRAV_TRAJ = "trav_traj"       # per-point labels, FUTURE footprint, lidar clock

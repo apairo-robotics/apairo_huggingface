@@ -83,7 +83,7 @@ def test_every_row_is_the_instant_of_its_image(labelled, monkeypatch):
     monkeypatch.setattr(export, "MIN_FUTURE_PATH", MIN_FUTURE_PATH)
     traj, cam_us, written = labelled
     assert written == N_SCANS - 1          # the last image is after the last pose: no pose to interpolate
-    rows = list(export.frames(traj))
+    rows = list(export.frames(traj, camera=config.CAMERA))
     t_cam = (np.asarray(cam_us[:written]) - T0) * 1e-6
     ahead = distance((N_SCANS - 1) * 0.1) - distance(t_cam)   # path left after each image
     assert len(rows) == int((ahead >= MIN_FUTURE_PATH).sum()) > 5
@@ -105,8 +105,8 @@ def test_lerobot_round_trip(labelled, monkeypatch, tmp_path):
 
     monkeypatch.setattr(export, "MIN_FUTURE_PATH", MIN_FUTURE_PATH)
     traj, _, _ = labelled
-    expected = list(export.frames(traj))
-    export.to_lerobot([traj], "test/fomo", root=tmp_path / "lr")
+    expected = list(export.frames(traj, camera=config.CAMERA))
+    export.to_lerobot([traj], "test/fomo", camera=config.CAMERA, root=tmp_path / "lr")
     data = LeRobotDataset("test/fomo", root=tmp_path / "lr")
     assert data.num_episodes == 1 and data.num_frames == len(expected)
     for i in (0, len(expected) - 1):
@@ -140,3 +140,40 @@ def test_export_follows_the_camera_footprint_and_name(camera, tmp_path, monkeypa
     assert len(rows) == int(keep.sum())
     if FOOTPRINT[camera] == "past":
         assert all((r["observation.traversability_mask"] == 1).any() for r in rows)
+
+
+def test_export_defaults_to_the_basler_and_refuses_an_irregular_camera(tmp_path, monkeypatch):
+    """HF-12: the LeRobot export takes the Basler (regular 100 ms) by default; a camera
+    whose measured cadence is not regular at FPS is refused, like sim_amiad.export_fps."""
+    import inspect
+
+    from apairo_huggingface.fomo import cli
+
+    assert config.EXPORT_CAMERA == "basler"
+    for fn in (export.frames, export.aligned, export.features, export.to_lerobot):
+        assert inspect.signature(fn).parameters["camera"].default == "basler"
+    assert export.FPS == 10
+    seen = {}
+    real_to_lerobot = export.to_lerobot
+    monkeypatch.setattr(export, "to_lerobot", lambda trajs, repo_id, **kw: seen.update(kw))
+    monkeypatch.setattr(export, "image_quality",
+                        lambda t, camera=None: {"mean_intensity": 0.0, "saturated_share": 0.0})
+    (tmp_path / "t" / config.TRAV_MASKS["basler"]).mkdir(parents=True)
+    cli.main(["export", str(tmp_path / "t")])
+    assert seen["camera"] == "basler"
+
+    stamps = 1_000.0 + 0.1 * np.arange(20)
+    assert export.export_fps(stamps) == 10
+    jittery = stamps.copy()
+    jittery[10:] += 0.04                                   # one 140 ms interval: a dropped tick
+    with pytest.raises(ValueError, match="irregular camera cadence"):
+        export.export_fps(jittery)
+
+    traj = tmp_path / "2024-11-21" / "red_synth"
+    for camera, ts in (("basler", stamps), ("zedx_left", jittery)):
+        mask = traj / config.TRAV_MASKS[camera]
+        mask.mkdir(parents=True)
+        np.savetxt(mask / "timestamps.txt", ts)
+    assert export.check_cadence(traj) == 10
+    with pytest.raises(ValueError, match="zedx_left: irregular camera cadence"):
+        real_to_lerobot([traj], "test/fomo", camera="zedx_left", root=tmp_path / "lr")

@@ -229,7 +229,8 @@ def main(argv=None) -> None:
     p = sub.add_parser("export", help="processed trajectories -> one LeRobotDataset")
     p.add_argument("root", help="a processed trajectory, or a root of <deployment>/<trajectory>")
     p.add_argument("--repo-id", default="apairo-robotics/fomo_traversability")
-    p.add_argument("--camera", default=config.CAMERA, choices=sorted(config.TRAV_MASKS))
+    p.add_argument("--camera", default=config.EXPORT_CAMERA, choices=sorted(config.TRAV_MASKS),
+                   help="camera of the export; refused if its cadence is not regular at 10 fps")
     p.add_argument("--out", help="local output directory (default: LeRobot's cache)")
     p.add_argument("--push", action="store_true", help="upload to the Hugging Face Hub")
     p.set_defaults(func=cmd_export)

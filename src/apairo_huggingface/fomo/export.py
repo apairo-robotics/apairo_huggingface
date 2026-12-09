@@ -1,10 +1,15 @@
 """FoMo trajectories -> one LeRobotDataset, one episode per trajectory.
 
 Three clocks meet here and apairo aligns them lazily: each frame is a real
-camera image (default: the forward ZED X left) with its camera-clocked mask
+camera image (default: the Basler, ``config.EXPORT_CAMERA``, whose frames come
+every 100 ms) with its camera-clocked mask
 (``config.TRAV_MASKS[camera]``), the twist command
 in force at that instant (``previous`` on the ~50 Hz ``cmd_velocity``), and
 the KISS-ICP pose *interpolated* at the image timestamp.
+
+The dataset declares ``FPS`` and LeRobot derives every timestamp from
+``frame_index / fps``, so a camera whose measured cadence is not regular at
+``FPS`` is refused (:func:`export_fps`), as the sim_amiad export does.
 
 Poses are re-expressed in ``base_link`` (+x forward) and relative to the first
 pose of the trajectory, so every episode starts at the identity.
@@ -27,6 +32,7 @@ FPS = 10
 ROBOT_TYPE = "clearpath_warthog"
 TASK = "drive the robot along the forest trail"
 DOWNSCALE = 2                 # 1920x1200 -> 960x600
+CADENCE_TOLERANCE = 0.01      # s; largest gap between an interval and 1 / FPS
 MIN_FUTURE_PATH = 10.0        # m; frames with less path ahead (forward cameras) or behind (rear one) have no corridor
 STATE_NAMES = ["x", "y", "z", "qx", "qy", "qz", "qw"]
 ACTION_NAMES = ["linear_velocity", "angular_velocity"]
@@ -40,7 +46,7 @@ MAX_SATURATED_SHARE = 0.5     # exclude above this share of saturated pixels
 QUALITY_SAMPLES = 50          # frames sampled evenly along the trajectory
 
 
-def image_quality(traj_dir, camera: str = config.CAMERA, samples: int = QUALITY_SAMPLES) -> dict:
+def image_quality(traj_dir, camera: str = config.EXPORT_CAMERA, samples: int = QUALITY_SAMPLES) -> dict:
     """Mean intensity and saturated-pixel share over frames sampled evenly."""
     files = sorted((Path(traj_dir) / camera).glob("*.png"))
     if not files:
@@ -55,7 +61,7 @@ def image_quality(traj_dir, camera: str = config.CAMERA, samples: int = QUALITY_
             "saturated_share": float(np.mean(saturated))}
 
 
-def excluded(traj_dir, camera: str = config.CAMERA) -> bool:
+def excluded(traj_dir, camera: str = config.EXPORT_CAMERA) -> bool:
     """True if ``camera`` is saturated on ``traj_dir`` (see :func:`image_quality`)."""
     return image_quality(traj_dir, camera)["saturated_share"] > MAX_SATURATED_SHARE
 
@@ -100,9 +106,38 @@ def environment(traj_dir: Path) -> np.ndarray:
     return np.array([snow_mm / 1000.0, temp_c], dtype=np.float32)
 
 
+def export_fps(stamps: np.ndarray, fps: int = FPS) -> int:
+    """``fps`` if the camera stamps (s) tick regularly at that rate, else raise.
+
+    Every interval must lie within ``CADENCE_TOLERANCE`` of ``1 / fps``: LeRobot
+    stamps frame ``i`` at ``i / fps``, so a dropped or irregular frame would put
+    every later timestamp off its image.
+    """
+    stamps = np.sort(np.asarray(stamps, dtype=np.float64))
+    if len(stamps) < 2:
+        raise ValueError(f"{len(stamps)} camera frame(s): no interval to measure the fps from")
+    dt = np.diff(stamps)
+    bad = int(np.argmax(np.abs(dt - 1.0 / fps)))
+    if abs(dt[bad] - 1.0 / fps) > CADENCE_TOLERANCE:
+        raise ValueError(
+            f"irregular camera cadence: interval {dt[bad]:.6f} s after stamp {stamps[bad]:.6f} "
+            f"vs {1.0 / fps:.6f} s for {fps} fps (tolerance {CADENCE_TOLERANCE} s, "
+            f"median interval {float(np.median(dt)):.6f} s)")
+    return fps
+
+
+def check_cadence(traj_dir, camera: str = config.EXPORT_CAMERA) -> int:
+    """Refuse a trajectory whose ``camera`` is not regular at ``FPS``."""
+    path = Path(traj_dir) / config.TRAV_MASKS[camera] / "timestamps.txt"
+    try:
+        return export_fps(np.loadtxt(path, ndmin=1))
+    except ValueError as exc:
+        raise ValueError(f"{traj_dir}: {camera}: {exc}") from None
+
+
 # ------------------------------------------------------------------- frames
 
-def aligned(traj_dir, camera: str = config.CAMERA):
+def aligned(traj_dir, camera: str = config.EXPORT_CAMERA):
     """The synchronized view of one trajectory on the mask (camera) clock."""
     mask = config.TRAV_MASKS[camera]
     ds = open_trajectory(traj_dir, [mask, camera, "cmd_velocity", config.POSES])
@@ -122,7 +157,7 @@ def image_key(camera: str) -> str:
     return "observation.images." + ("rear" if FOOTPRINT[camera] == "past" else "front")
 
 
-def frames(traj_dir, camera: str = config.CAMERA):
+def frames(traj_dir, camera: str = config.EXPORT_CAMERA):
     """Yield LeRobot frame dicts for one trajectory."""
     traj_dir = Path(traj_dir)
     sync = aligned(traj_dir, camera)
@@ -162,7 +197,7 @@ def frames(traj_dir, camera: str = config.CAMERA):
         }
 
 
-def features(height: int, width: int, camera: str = config.CAMERA) -> dict:
+def features(height: int, width: int, camera: str = config.EXPORT_CAMERA) -> dict:
     return {
         image_key(camera): {
             "dtype": "video", "shape": (height, width, 3),
@@ -179,12 +214,14 @@ def features(height: int, width: int, camera: str = config.CAMERA) -> dict:
     }
 
 
-def to_lerobot(traj_dirs, repo_id: str, *, camera: str = config.CAMERA, root=None,
+def to_lerobot(traj_dirs, repo_id: str, *, camera: str = config.EXPORT_CAMERA, root=None,
                push: bool = False):
     """Write the trajectories to a LeRobotDataset (one episode each)."""
+    traj_dirs = [Path(t) for t in traj_dirs]
+    for traj in traj_dirs:
+        check_cadence(traj, camera)
     from lerobot.datasets.lerobot_dataset import LeRobotDataset
 
-    traj_dirs = [Path(t) for t in traj_dirs]
     probe = next(frames(traj_dirs[0], camera))
     h, w, _ = probe[image_key(camera)].shape
     dataset = LeRobotDataset.create(

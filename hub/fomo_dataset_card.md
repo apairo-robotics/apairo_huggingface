@@ -63,7 +63,9 @@ frame["action"]                             # [linear_velocity, angular_velocity
 | `observation.environment` | (2,) float32 | `metadata/snow_data.csv`, `metadata/meteo_data.csv` - trajectory means of snow depth (m) and air temperature (degC); `NaN` where the station did not log |
 | `action` | (2,) float32 | `metadata/cmd_velocity.csv` - twist command in force at the image instant (forward m/s, yaw rad/s) |
 
-- **fps**: 10 (Basler clock) - **robot_type**: `clearpath_warthog` -
+- **fps**: 10 (Basler clock, regular 100 ms ticks; the export now takes the
+  Basler as its default camera and refuses a camera whose measured cadence is
+  not regular at 10 fps) - **robot_type**: `clearpath_warthog` -
   **task**: `drive the robot along the forest trail`
 - 11 trajectories -> 11 episodes, 25,254 frames (the 12th red trajectory,
   2025-01-29, is excluded: see Known issues).

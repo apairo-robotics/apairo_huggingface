@@ -197,7 +197,11 @@ labelled. `scripts/fomo_labels_pipeline.py` rebuilds the labels of
 already-processed trajectories one at a time (scans downloaded, used,
 deleted). The older `apairo-fomo export` (LeRobot images + masks) remains
 for reference; its Basler-based product is withdrawn
-(`hub/fomo_dataset_card.md`).
+(`hub/fomo_dataset_card.md`). The export takes the Basler (regular 100 ms
+ticks) as its default camera (`--camera`); a camera whose measured cadence is
+not regular at the declared 10 fps is refused with a message, as
+`sim_amiad.export_fps` does, since LeRobot derives each timestamp from
+`frame_index / fps`.
 
 ## RELLIS-3D: lidar labels and traversability in every image (in progress)
 
