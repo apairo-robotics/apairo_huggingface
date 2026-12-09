@@ -449,20 +449,17 @@ Dataset card: [`hub/tartan_bev_dataset_card.md`](hub/tartan_bev_dataset_card.md)
 
 ```bash
 python -m venv .venv && source .venv/bin/activate
-pip install -e ../apairo -e ../apairo_preprocess   # sibling repos, editable
-pip install -e ".[test]"                           # this package + lerobot>=0.4.0
-pip install -e ".[sim]"                            # + rosbags, for apairo-sim-amiad extract
+pip install -e ".[test]"   # this package + lerobot>=0.4.0; apairo, apairo_preprocess and apairo_transform come from PyPI
+pip install -e ".[sim]"    # + rosbags, for apairo-sim-amiad extract
 ```
 
-With `uv`, `apairo_preprocess` pins `apairo-transform` to its git URL, which
-conflicts with an editable sibling; override it:
+To develop against local clones of the sibling repos instead, install them
+editable first:
 
 ```bash
-printf "apairo-transform @ file://$PWD/../apairo_transform\napairo @ file://$PWD/../apairo\n" > /tmp/overrides.txt
-uv pip install --override /tmp/overrides.txt -e ../apairo -e ../apairo_transform -e ../apairo_preprocess -e ".[test]"
+pip install -e ../apairo -e ../apairo_transform -e ../apairo_preprocess
+pip install -e ".[test]"
 ```
-
-> Note: `apairo_preprocess` and `apairo_transform` install editable from the `../` siblings for now, pending their own PyPI publishing.
 
 ## Getting the data
 

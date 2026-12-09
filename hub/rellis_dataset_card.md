@@ -86,7 +86,7 @@ labels = (frame["observation.traversability_mask"][0] * 255).round().to(torch.ui
   8x8 px bin is dropped (occlusion). There is no other dilation. Returns closer
   than 2 m (the robot itself) are dropped.
 - **Traversability.** `TraversabilityFromTrajectory` (apairo_preprocess)
-  marks points inside the 1.4 m wide footprint of the next 30 m of path, using
+  marks points inside the 1.4 m wide footprint of the next 15 m of path, using
   `poses.txt` and a height window of -0.3 / +0.5 m around the ground (lidar
   1.0 m above it). The driven corridor is drawn on top where nothing occludes
   it. Frames with less than 10 m of path ahead get an all-255 mask.
