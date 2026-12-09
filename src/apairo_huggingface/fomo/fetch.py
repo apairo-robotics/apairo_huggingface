@@ -57,16 +57,15 @@ def inside(root, relative: str) -> Path:
 
     ``relative`` comes from the bucket: a key such as
     ``data/<traj>/robosense/../../../x`` must not write outside the
-    destination.
+    destination. The check is lexical: a deployment folder that is a symlink
+    to another disk must keep working, so links are not followed. A ``:``
+    (a Windows drive or stream) is refused too.
     """
     parts = relative.split("/")
-    if relative.startswith("/") or "\\" in relative or any(p in ("", ".", "..") for p in parts):
+    if (relative.startswith("/") or "\\" in relative or ":" in relative
+            or any(p in ("", ".", "..") for p in parts)):
         raise ValueError(f"refused {relative!r}: not a plain relative path")
-    root = Path(root)
-    out = root.joinpath(*parts)
-    if not out.resolve().is_relative_to(root.resolve()):
-        raise ValueError(f"refused {relative!r}: it leaves {root}")
-    return out
+    return Path(root).joinpath(*parts)
 
 
 def fetch(key, size, dest_root):
