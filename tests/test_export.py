@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 from apairo_huggingface import aligned_frames, config, episodes, load_tartan, to_lerobot, validate
 
@@ -98,9 +99,27 @@ def test_export_keeps_the_recording_names_and_the_source_time(tartan_root, tmp_p
     assert sum((r["episodes"] for r in recordings), []) == list(range(len(names)))
 
     reloaded = LeRobotDataset("apairo-demo/tartandrive_offroad", root=tmp_path / "dataset")
-    expected = [s.timestamp for r in episodes(tartan) for s in aligned_frames(r)]
     got = reloaded.hf_dataset.with_format(None)["observation.source_time"]  # float64 on disk
+    expected = [s.timestamp - rec["source_time_origin"]
+                for rec, r in zip(recordings, episodes(tartan)) for s in aligned_frames(r)]
     np.testing.assert_allclose(got, expected, rtol=0, atol=1e-6)
+
+
+def test_source_time_survives_the_lerobot_read(tartan_root, tmp_path):
+    """Review 2026-12-09, relecture: LeRobotDataset reads float32, so the source time
+    must tell two frames 0.1 s apart (and add back to the epoch stamp)."""
+    import json
+
+    from lerobot.datasets.lerobot_dataset import LeRobotDataset
+
+    tartan = load_tartan(tartan_root)
+    written = to_lerobot(tartan, "apairo-demo/srct", push=False, root=tmp_path / "dataset")
+    recordings = json.loads((Path(written.root) / "meta" / "apairo_recordings.json").read_text())
+    ds = LeRobotDataset("apairo-demo/srct", root=tmp_path / "dataset")
+    t = [float(ds[i]["observation.source_time"].reshape(-1)[0]) for i in range(3)]
+    assert np.diff(t) == pytest.approx(0.1, abs=1e-3)
+    first = next(aligned_frames(r)[0].timestamp for r in episodes(tartan))
+    assert t[0] + recordings[0]["source_time_origin"] == pytest.approx(first, abs=1e-3)
 
 
 def _shift_camera_clock(seq, seconds=5.0):

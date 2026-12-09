@@ -121,10 +121,11 @@ def to_lerobot(tartan: TartanKittiDataset, repo_id: str, *, push: bool = False, 
     index = []
     for recording, frames in recordings:
         first_episode = dataset.meta.total_episodes
+        origin = float(frames[0].timestamp)
         for sample in frames:
-            dataset.add_frame(frame_of(sample))
+            dataset.add_frame(frame_of(sample, origin))
         dataset.save_episode()
-        index.append({"recording": recording.name,
+        index.append({"recording": recording.name, "source_time_origin": origin,
                       "episodes": list(range(first_episode, dataset.meta.total_episodes))})
 
     dataset.finalize()          # required in LeRobot v3 before the dataset is valid

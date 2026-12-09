@@ -82,7 +82,7 @@ naming:
 | `observation.traversability_mask` | `trav_mask` (H×W uint8) | replicate to RGB — lossless `image`, mp4 would corrupt labels |
 | `observation.state` | `gps_odom` | `ChannelSelect(range(7))` → pose, `RelativeTo(first pose of the episode)` in float64, then `CastTo(float32)` |
 | `action` | `cmd` | `CastTo(float32)` → `[linear, angular]`, the raw drive command, not speeds |
-| `observation.source_time` | the camera timestamp of the frame | float64, absolute (the LeRobot `timestamp` is `frame_index / fps`); `meta/apairo_recordings.json` maps each episode to its recording |
+| `observation.source_time` | the camera timestamp of the frame | float64, seconds since the recording's first stamp (the LeRobot `timestamp` is `frame_index / fps`); `meta/apairo_recordings.json` maps each episode to its recording and gives that first stamp (`source_time_origin`) |
 
 The state is the pose relative to the episode's first frame, in that
 frame's body frame (`[0, 0, 0, 0, 0, 0, 1]` at frame 0), as in the RELLIS,

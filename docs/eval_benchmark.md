@@ -115,8 +115,8 @@ repos (`tartandrive_offroad` unchanged; new `tartandrive_offroad_eval`), but
 join for apples-to-apples comparison against the self-supervised `trav_mask`:
 the export carries `meta/apairo_recordings.json` (recording name -> its episode
 indices) and an `observation.source_time` feature (the camera time of each
-frame); match `sequence` to the recording and `timestamp` to the nearest
-`observation.source_time` (the export's own `timestamp` is `frame_index / fps`,
+frame); match `sequence` to the recording and `timestamp` minus the recording's `source_time_origin` to the nearest
+`observation.source_time` (relative to the recording's first stamp, so it survives LeRobot's float32 read; the export's own `timestamp` is `frame_index / fps`,
 not the source time). Exports made before that feature do not carry either and
 cannot be joined.
 

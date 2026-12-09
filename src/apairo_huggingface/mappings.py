@@ -50,17 +50,20 @@ def channel_transforms(origin) -> dict:
     }
 
 
-def frame_of(sample) -> dict:
+def frame_of(sample, source_origin: float = 0.0) -> dict:
     """Name one LeRobot frame from an aligned, already-transformed sample.
 
     Pure naming: ``task`` is a key of the frame dict in LeRobotDataset v3.
+    ``source_time`` is the camera stamp minus ``source_origin`` (the recording's
+    first stamp, kept in float64 in ``meta/apairo_recordings.json``): an absolute
+    epoch stamp would not survive LeRobotDataset's float32 read (128 s steps).
     """
     mask = np.asarray(sample.data[config.TRAV_MASK])
     return {
         "observation.images.front": sample.data[config.CAMERA],
         "observation.traversability_mask": np.repeat(mask[:, :, None], 3, axis=2),
         "observation.state": sample.data[config.STATE],
-        "observation.source_time": np.array([sample.timestamp], dtype=np.float64),
+        "observation.source_time": np.array([sample.timestamp - source_origin], dtype=np.float64),
         "action": sample.data[config.ACTION],
         "task": config.TASK,
     }
