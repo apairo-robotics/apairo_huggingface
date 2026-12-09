@@ -8,7 +8,7 @@
     apairo-tartan-bev check ~/data/tartan_bev_lerobot
 
 ``--root`` is the TartanDrive tree (one directory per recording, as written by
-apairo_extractor); it is only read. Everything is written under ``--out``:
+apairo_ros); it is only read. Everything is written under ``--out``:
 one symlink view per recording holding the derived channels.
 """
 

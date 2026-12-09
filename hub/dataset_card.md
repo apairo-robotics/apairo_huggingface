@@ -101,9 +101,11 @@ from lerobot.datasets.lerobot_dataset import LeRobotDataset
 dataset = LeRobotDataset("apairo-robotics/tartandrive_offroad")
 frame = dataset[0]
 frame["observation.images.front"]           # (H, W, 3) front camera
-frame["observation.traversability_mask"]    # 1 driven / 0 lidar-seen, no info / 255 unobserved
+frame["observation.traversability_mask"]    # (3, H, W) float32 = PNG value / 255: 1 driven -> 0.0039, 0 lidar-seen -> 0.0, 255 unobserved -> 1.0
+labels = (frame["observation.traversability_mask"][0] * 255).round().to(torch.uint8)   # back to 1 / 0 / 255
 frame["observation.state"]                  # [x, y, z, qx, qy, qz, qw] pose, relative to the episode's first frame
-frame["action"]                             # [linear_velocity, angular_velocity]
+frame["action"]                             # [linear, angular] raw drive command (not speeds)
+frame["observation.source_time"]            # camera time of the frame, absolute (float64 in the parquet; read as float32 by LeRobotDataset)
 ```
 
 | Feature | Shape | Source (TartanDrive channel) |
@@ -111,7 +113,8 @@ frame["action"]                             # [linear_velocity, angular_velocity
 | `observation.images.front` | (H, W, 3) uint8 video | `image_left_color` — left colour camera |
 | `observation.traversability_mask` | (H, W, 3) uint8 image | `trav_mask` — derived; `1` driven (traversable), `0` lidar points (no label information), `255` unobserved, or the whole frame when its scan has no INS pose |
 | `observation.state` | (7,) float32 | `gps_odom` — pose `[x, y, z, qx, qy, qz, qw]` relative to the episode's first frame, in its body frame |
-| `action` | (2,) float32 | `cmd` — `[linear_velocity, angular_velocity]` |
+| `observation.source_time` | (1,) float64 | the camera timestamp the frame was resampled on; `timestamp` is `frame_index / fps` from 0 |
+| `action` | (2,) float32 | `cmd` — `[linear, angular]`, the raw drive command as recorded: the linear part is 0 in most recordings and the angular part a normalised steering command, not m/s and rad/s |
 
 - **fps**: 10 (camera clock) · **robot_type**: `tartandrive` (Yamaha Viking ATV)
   · **task**: `drive off-road`
@@ -125,6 +128,14 @@ frame["action"]                             # [linear_velocity, angular_velocity
   resolution.
 - The mask is stored as lossless PNG (`image`), not mp4 (`video`): compression
   must not corrupt label values. Single channel replicated to RGB; read any one.
+  `LeRobotDataset` returns it as float32 `(3, H, W)` divided by 255, so `== 1`
+  selects the *unobserved* pixels; multiply by 255 and round (line above)
+  before comparing to `1`, `0` or `255`.
+- **Episodes ↔ recordings**: `meta/apairo_recordings.json` lists, for each
+  recording, its episode indices. Join with the hand-labeled eval benchmark
+  (`tartandrive_offroad_eval`) on the recording name and the nearest
+  `observation.source_time` to its `timestamp`. A frame whose camera image is
+  missing is skipped, so `timestamp` (`frame_index / fps`) is not the source time.
 - The lidar *produces* the labels; it is not part of the published dataset.
 
 ## The traversability channel

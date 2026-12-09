@@ -23,6 +23,6 @@ channels:
   gps_odom:           # odometry.npy (M, 13) Novatel INS: position, orientation (qx qy qz qw), twist; 50 Hz
     loader: npy
     array_file: odometry.npy
-  cmd:                # twist.npy (N, 2) [linear_velocity, angular_velocity] command
+  cmd:                # twist.npy (N, 2) [linear, angular] raw drive command (not speeds)
     loader: npy
     array_file: twist.npy

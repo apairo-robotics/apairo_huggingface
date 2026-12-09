@@ -9,7 +9,7 @@ from __future__ import annotations
 # --- TartanDrive channels feeding each LeRobot feature --------------------- #
 CAMERA = "image_left_color"   # (H, W, 3) uint8  -- left colour camera
 STATE = "gps_odom"            # nav_msgs/Odometry row: pose (7) + twist (6)
-ACTION = "cmd"                # twist command [linear_velocity, angular_velocity]
+ACTION = "cmd"                # raw drive command [linear, angular], not speeds (see ACTION_NAMES)
 TRAV_MASK = "trav_mask"       # (H, W) uint8 -- written by .labeling
                               # 1 driven / 0 lidar-seen, no info / 255 unobserved
 
@@ -58,6 +58,7 @@ TRAV_MASK_GT = "trav_mask_gt"   # (H, W) uint8 -- ground_truth projected into th
 # --- Synchronization ------------------------------------------------------- #
 # Resample every channel onto the camera clock, so each LeRobot frame carries a
 # *real* image (never interpolated) plus the state and command nearest in time.
+# The frame's source time (that camera clock) is kept in observation.source_time.
 REFERENCE = CAMERA
 METHOD = "nearest"
 TOLERANCE = 0.1               # seconds; the lidar-clocked trav_mask sits up to
@@ -72,4 +73,7 @@ TASK = "drive off-road"
 # gps_odom holds a full Odometry row; we keep the pose (position + orientation).
 POSE_DIM = 7
 STATE_NAMES = ["x", "y", "z", "qx", "qy", "qz", "qw"]
-ACTION_NAMES = ["linear_velocity", "angular_velocity"]
+# ``cmd`` is the drive command as recorded, not a measured speed: its linear part
+# is 0 in most recordings and its angular part is a normalised steering command
+# (see the BEV card), so the names do not claim m/s and rad/s.
+ACTION_NAMES = ["linear", "angular"]

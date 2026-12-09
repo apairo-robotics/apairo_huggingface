@@ -26,7 +26,7 @@ built by the *same* apairo recipe as the RELLIS-3D BEV grids
 (`apairo-robotics/rellis3d_bev`): same grid, same past-only accumulation,
 same driven corridor, same code (`apairo_huggingface.bev_grid`). Porting it
 to TartanDrive took a different apairo declaration (`apairo_bev.yaml`, six
-raw channels), the INS attitude as the up axis, and the few numbers the rig
+declared channels, read from five source directories), the INS attitude as the up axis, and the few numbers the rig
 imposes. Everything else -- reading
 an asynchronous multi-rate recording, zipping scans with their poses,
 materialising three derived channels with recipe-hashed reuse, putting the
@@ -60,7 +60,7 @@ Source: `apairo_huggingface.tartan_bev` (`apairo-tartan-bev`), in
 | `observation.images.front` | (272, 512, 3) video | left multisense camera, rectified, halved; the image nearest the scan (within 0.1 s) |
 | `observation.bev.elevation` | (3, 200, 200) float32 | min / max / mean point height in the cell above the ground under the vehicle (m), NaN unknown |
 | `observation.bev.geometry` | (2, 200, 200) float32 | `roughness`: std of the point heights in the cell (NaN under 2 points); `step`: largest jump of the mean height to a known 8-neighbour (NaN if none); m |
-| `observation.bev.trav` | (200, 200, 3) PNG | 1 driven / 0 seen (a point fell), not driven / 255 unknown; value replicated in the 3 channels |
+| `observation.bev.trav` | (200, 200, 3) PNG | 1 driven / 0 seen (a point fell), not driven / 255 unknown; value replicated in the 3 channels. `LeRobotDataset` returns it as float32 `(3, H, W)` divided by 255: `(item["observation.bev.trav"][0] * 255).round()` gives back 1 / 0 / 255 |
 | `observation.state` | (7,) float32 | GICP pose relative to the episode's first frame, in that frame's vehicle frame (not gravity-aligned), `[x, y, z, qx, qy, qz, qw]` |
 | `action` | (2,) float32 | executed forward speed (m/s) and yaw rate (rad/s), from this scan's and the next scan's pose |
 | `observation.command` | (2,) float32 | the raw `cmd` channel `[linear, angular]` nearest the scan |
@@ -221,9 +221,10 @@ apairo-tartan-bev check ~/data/tartan_bev_lerobot
 ```
 
 `--root` is the TartanDrive 2.0 tree in the apairo layout (one directory per
-recording with `velodyne_0/`, `gicp_poses/`, `image_left_color/`, `cmd/`, as
-written by [apairo_extractor](https://github.com/apairo-robotics/apairo_extractor)
-from the rosbags; the GICP poses are those of the source). It is only read:
+recording with `velodyne_0/`, `gicp_poses/` (with its `valid_mask.npy`),
+`gps_odom/`, `image_left_color/`, `cmd/`, as written by
+[apairo_ros](https://github.com/apairo-robotics/apairo_ros) from the rosbags;
+the GICP poses are those of the source). It is only read:
 each recording is a symlink view under `--out`, where apairo writes the
 derived channels and its registry.
 

@@ -17,7 +17,7 @@ LIDAR = "velodyne_0"          # (N, 3) float32 x y z in the vehicle frame (x for
 POSES = "gicp_poses"         # (4, 4) T_world_vehicle per scan, on the lidar clock (not tartan.POSES: the BEV keeps GICP)
 POSE_VALID = "gicp_valid"     # gicp_poses/valid_mask.npy: (N,) bool per pose, on the lidar clock
 ATTITUDE = tartan.STATE       # gps_odom: Novatel INS rows, [x y z qx qy qz qw (local level <- vehicle), twist], 50 Hz
-ACTION = tartan.ACTION        # cmd: [linear_velocity, angular_velocity] command
+ACTION = tartan.ACTION        # cmd: raw [linear, angular] drive command
 SOURCE_DIRS = [CAMERA, LIDAR, POSES, ATTITUDE, ACTION]
 
 # Derived channels written in the view.
@@ -54,7 +54,8 @@ MIN_CELL_POINTS = 2           # roughness needs at least two points in the cell
 FLAT_ROUGHNESS = 0.10         # m, std of the point heights in the cell
 FLAT_STEP = 0.20              # m, largest mean-height jump to a known 8-neighbour
 
-# Export: camera clock -> nearest scan, as the published image dataset.
+# Export: the scan clock; each scan gets the nearest camera frame and command,
+# within TOLERANCE.
 TOLERANCE = tartan.TOLERANCE  # 0.1 s
 FPS = tartan.FPS
 ROBOT_TYPE = tartan.ROBOT_TYPE
