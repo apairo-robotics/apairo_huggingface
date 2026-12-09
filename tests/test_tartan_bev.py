@@ -321,3 +321,18 @@ def test_export_drops_invalid_scans(tmp_path, monkeypatch):
     bev.process_sequence(root, "rec", tmp_path / "out")
     scans = [int(f["observation.frame_info"][1]) for f in frames(tmp_path / "out" / "rec")]
     assert scans == [0, 1, 3, 4, 6, 7, 8, 9]               # the last of the repeat 2 / 3, and 5 is invalid
+
+
+def test_index_of_tells_repeated_scans_apart_far_from_the_origin():
+    """Review 2026-12-09: np.allclose's relative tolerance grows with the
+    coordinate, so a repeat 1 mm away at 800 m answered the original's index."""
+    grids = bev.BevGrids.__new__(bev.BevGrids)
+    pose = np.eye(4)
+    pose[:3, 3] = [0.0, 800.0, 0.0]
+    repeat = pose.copy()
+    repeat[1, 3] += 0.001
+    grids._stamps = np.array([10.0, 10.0])
+    grids._poses = np.stack([pose, repeat])
+
+    assert grids.index_of(10.0, repeat) == 1
+    assert grids.index_of(10.0, pose) == 0

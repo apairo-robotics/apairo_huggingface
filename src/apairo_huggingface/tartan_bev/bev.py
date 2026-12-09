@@ -179,9 +179,11 @@ class BevGrids(BevGridBase):
         """The scan at ``stamp``. TartanDrive repeats some scans under the same
         stamp (identical points, re-registered pose): the pose tells them apart."""
         candidates = np.flatnonzero(np.abs(self._stamps - stamp) <= 1e-3)
-        for j in candidates:
-            if np.allclose(pose, self._poses[j]):
-                return int(j)
+        if len(candidates):
+            gap = np.abs(self._poses[candidates] - pose).max(axis=(1, 2))
+            best = int(np.argmin(gap))
+            if gap[best] <= 1e-6:  # the pose comes from the same loader: a repeat differs by far more
+                return int(candidates[best])
         raise ValueError(f"no scan with this pose at t={stamp:.3f} ({len(candidates)} scans at that stamp)")
 
     def world_from_bev(self, j: int) -> np.ndarray:
