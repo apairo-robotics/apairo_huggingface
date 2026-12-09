@@ -215,7 +215,7 @@ def label_sequence(seq_dir, *, poses_key: str = config.POSES, overwrite: bool = 
         _remove_channel(seq_dir, c)
 
     if poses_key == config.POSES:
-        write_ins_poses(seq_dir)
+        write_ins_poses(seq_dir, overwrite=overwrite)
     ds = TartanKittiDataset(seq_dir, keys=[LIDAR])
     lidar_ts = np.asarray(ds.timestamps[LIDAR])
     poses, poses_ts = load_poses(seq_dir, poses_key)

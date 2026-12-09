@@ -91,3 +91,18 @@ def test_relabel_skips_unless_overwrite(seq):
 
     assert label_sequence(seq, overwrite=True) is True
     np.testing.assert_array_equal(before, _mask(seq))  # deterministic pipeline
+
+
+def test_overwrite_recomputes_the_ins_poses(seq):
+    """Review 2026-12-09: ``overwrite=True`` relabeled from the ins_poses of the
+    previous run, so a changed gps_odom (or constant) never reached the mask."""
+    label_sequence(seq)
+    odom = seq / "gps_odom" / "odometry.npy"
+    rows = np.load(odom)
+    rows[:, 0] = 0.0  # the vehicle no longer moves
+    np.save(odom, rows)
+
+    assert label_sequence(seq, overwrite=True) is True
+
+    poses = np.stack([np.load(f) for f in sorted((seq / config.POSES).glob("*.npy"))])
+    np.testing.assert_allclose(poses[:, 0, 3], poses[0, 0, 3])
