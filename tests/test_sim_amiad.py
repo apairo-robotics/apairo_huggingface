@@ -280,3 +280,53 @@ def test_export_frames_have_the_declared_shapes():
     for key, spec in feats.items():
         assert tuple(np.asarray(frame[key]).shape) == tuple(spec["shape"]), key
     assert set(np.unique(frame["observation.semantic_mask"])) <= set(config.CLASSES)
+
+
+def test_two_cmd_vel_on_one_clock_tick_keep_the_last(tmp_path, monkeypatch):
+    """Review 2026-12-09: with two /cmd_vel between two /clock ticks the extraction
+    kept the first, while the export announces the last command sent."""
+    from types import SimpleNamespace as NS
+
+    from apairo_huggingface.sim_amiad import extract as ex
+
+    def stamp(t):
+        return NS(sec=int(t), nanosec=int(round((t - int(t)) * 1e9)))
+
+    msgs = []
+
+    def add(topic, msg):
+        msgs.append((NS(topic=topic, msgtype=topic), msg))
+
+    k = [500.0, 0, 640, 0, 500.0, 360, 0, 0, 1]
+    for i in range(4):
+        t = 10.0 + i / 60
+        add(config.TOPIC_CLOCK, NS(clock=stamp(t)))
+        add(config.TOPIC_CAMERA_INFO, NS(header=NS(stamp=stamp(t), frame_id="ZED2"), height=720, width=1280,
+                                         distortion_model="plumb_bob", d=[0.0] * 5, k=k,
+                                         p=[500.0, 0, 640, 0, 0, 500.0, 360, 0, 0, 0, 1, 0]))
+        for x in (float(i), i + 0.5):
+            add(config.TOPIC_CMD_VEL, NS(linear=NS(x=x, y=0.0, z=0.0), angular=NS(x=0.0, y=0.0, z=0.0)))
+
+    class FakeReader:
+        def __init__(self, paths):
+            self.connections = [c for c, _ in msgs]
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def messages(self, connections):
+            return [(c, 0, m) for c, m in msgs]
+
+        def deserialize(self, raw, msgtype):
+            return raw
+
+    classes = tmp_path / "classes.json"
+    classes.write_text(json.dumps({"name_to_id": config.NAME_TO_ID, "classes": [
+        {"id": c, "name": n, "color": list(col), "traversable": tr} for c, (n, col, tr) in config.CLASSES.items()]}))
+    monkeypatch.setattr(ex, "_any_reader", lambda: FakeReader)
+    ex.extract("fake.mcap", tmp_path / "seq", classes_json=classes, workers=1)
+    cmd = np.load(tmp_path / "seq" / "cmd_vel" / "cmd_vel.npy")
+    assert cmd[:, 0].tolist() == [i + 0.5 for i in range(4)]

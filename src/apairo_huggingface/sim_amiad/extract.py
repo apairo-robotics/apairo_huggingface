@@ -294,7 +294,14 @@ def extract(bag, out_dir, *, t_start: float | None = None, t_stop: float | None 
         (out / name).mkdir(exist_ok=True)
         rows = sorted(rows, key=lambda r: r[0])
         ts = np.array([r[0] for r in rows])
-        keep = np.concatenate([[True], np.diff(ts) > 0]) if len(ts) else np.zeros(0, bool)
+        # Stamps tied on one clock tick: /cmd_vel keeps the last command sent
+        # (the one in force, as the export says), the header-stamped series the first.
+        if not len(ts):
+            keep = np.zeros(0, bool)
+        elif name == config.CMD_VEL:
+            keep = np.concatenate([np.diff(ts) > 0, [True]])
+        else:
+            keep = np.concatenate([[True], np.diff(ts) > 0])
         np.save(out / name / f"{name}.npy", np.array([r[1] for r in rows], dtype=np.float64)[keep])
         np.savetxt(out / name / "timestamps.txt", ts[keep], fmt="%.9f")
         transform = ({"parent": config.ODOM_FRAME, "child": config.BASE_FRAME, "source": config.TOPIC_TF,
