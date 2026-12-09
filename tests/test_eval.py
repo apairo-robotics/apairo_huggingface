@@ -86,3 +86,21 @@ def test_validate_eval_matches_dataset(tartan_root_gt):
 
     assert counts == {"forest_00": len(GT_INDICES)}
     assert total_points > 0
+
+
+def test_eval_dataset_rebuilt_after_label_correction_is_not_stale(tartan_root_gt, seq, tmp_path, monkeypatch):
+    """Review 2026-12-09: a second build on the same root served the datasets
+    cache, so corrected hand labels never reached the rebuilt benchmark."""
+    import datasets
+
+    monkeypatch.setattr(datasets.config, "HF_DATASETS_CACHE", str(tmp_path / "hf_cache"))
+    label_ground_truth_root(tartan_root_gt)
+    to_eval_dataset(tartan_root_gt, "demo/eval", push=False)
+
+    gt = seq / "ground_truth" / "000000.npy"
+    labels = np.load(gt)
+    np.save(gt, np.full_like(labels, 2))  # the annotator corrects every point
+    label_ground_truth_root(tartan_root_gt, overwrite=True)
+    second = to_eval_dataset(tartan_root_gt, "demo/eval", push=False)
+
+    assert set(second[0]["point_labels"]) == {2}
