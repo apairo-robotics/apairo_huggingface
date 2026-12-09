@@ -60,6 +60,7 @@ def frame_of(sample) -> dict:
         "observation.images.front": sample.data[config.CAMERA],
         "observation.traversability_mask": np.repeat(mask[:, :, None], 3, axis=2),
         "observation.state": sample.data[config.STATE],
+        "observation.source_time": np.array([sample.timestamp], dtype=np.float64),
         "action": sample.data[config.ACTION],
         "task": config.TASK,
     }

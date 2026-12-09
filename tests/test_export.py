@@ -80,3 +80,24 @@ def test_dataset_card_states_the_code_s_tolerance_and_state():
     assert f"tolerance={config.TOLERANCE})" in card
     assert f"±{config.TOLERANCE * 1000:.0f} ms" in card
     assert "RelativeTo(origin)" in card
+
+
+def test_export_keeps_the_recording_names_and_the_source_time(tartan_root, tmp_path):
+    """Review 2026-12-09: the export kept neither the recording of an episode nor
+    the source time of a frame, so no join with the eval benchmark was possible."""
+    import json
+
+    from lerobot.datasets.lerobot_dataset import LeRobotDataset
+
+    tartan = load_tartan(tartan_root)
+    written = to_lerobot(tartan, "apairo-demo/tartandrive_offroad", push=False, root=tmp_path / "dataset")
+
+    recordings = json.loads((Path(written.root) / "meta" / "apairo_recordings.json").read_text())
+    names = [r.name for r in episodes(tartan)]
+    assert [r["recording"] for r in recordings] == names
+    assert sum((r["episodes"] for r in recordings), []) == list(range(len(names)))
+
+    reloaded = LeRobotDataset("apairo-demo/tartandrive_offroad", root=tmp_path / "dataset")
+    expected = [s.timestamp for r in episodes(tartan) for s in aligned_frames(r)]
+    got = reloaded.hf_dataset.with_format(None)["observation.source_time"]  # float64 on disk
+    np.testing.assert_allclose(got, expected, rtol=0, atol=1e-6)

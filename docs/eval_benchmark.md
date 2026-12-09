@@ -112,8 +112,13 @@ trajectory/policy-training format (continuous episodes, one fixed shape per
 feature, video encoding); this is an evaluation benchmark of a sparse,
 curated frame subset with a variable-size modality. The two stay separate
 repos (`tartandrive_offroad` unchanged; new `tartandrive_offroad_eval`), but
-join naturally on `sequence` + `timestamp` for apples-to-apples comparison
-against the self-supervised `trav_mask`.
+join for apples-to-apples comparison against the self-supervised `trav_mask`:
+the export carries `meta/apairo_recordings.json` (recording name -> its episode
+indices) and an `observation.source_time` feature (the camera time of each
+frame); match `sequence` to the recording and `timestamp` to the nearest
+`observation.source_time` (the export's own `timestamp` is `frame_index / fps`,
+not the source time). Exports made before that feature do not carry either and
+cannot be joined.
 
 Not yet done: actually labeling frames with toaster (the sequences above are
 the target list) and running `import_toaster_gt.py` + this pipeline against

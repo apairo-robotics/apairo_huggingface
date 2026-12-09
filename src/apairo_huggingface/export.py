@@ -8,6 +8,9 @@ resampling and episode segmentation. The per-frame domain logic is in
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import numpy as np
 from apairo import TartanKittiDataset
 
@@ -96,12 +99,18 @@ def to_lerobot(tartan: TartanKittiDataset, repo_id: str, *, push: bool = False, 
 
     # One TartanDrive recording = one LeRobot episode. apairo has already aligned
     # the multi-rate sensors, so all that remains is to copy the frames across.
+    # ``meta/apairo_recordings.json`` maps the episodes back to their recordings.
+    index = []
     for recording in recordings:
+        first_episode = dataset.meta.total_episodes
         for sample in aligned_frames(recording):
             dataset.add_frame(frame_of(sample))
         dataset.save_episode()
+        index.append({"recording": recording.name,
+                      "episodes": list(range(first_episode, dataset.meta.total_episodes))})
 
     dataset.finalize()          # required in LeRobot v3 before the dataset is valid
+    (Path(dataset.root) / "meta" / "apairo_recordings.json").write_text(json.dumps(index, indent=2))
     if push:
         dataset.push_to_hub()
     return dataset

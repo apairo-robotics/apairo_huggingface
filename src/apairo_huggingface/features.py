@@ -34,6 +34,13 @@ def build_features(probe: Sample) -> dict:
             "shape": (config.POSE_DIM,),
             "names": config.STATE_NAMES,
         },
+        # The camera clock the frame was resampled on, absolute (``timestamp`` of a
+        # LeRobot frame is frame_index / fps): the join key with the eval benchmark.
+        "observation.source_time": {
+            "dtype": "float64",
+            "shape": (1,),
+            "names": ["camera_time"],
+        },
         "action": {
             "dtype": "float32",
             "shape": (len(config.ACTION_NAMES),),
