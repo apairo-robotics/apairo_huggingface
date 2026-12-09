@@ -101,3 +101,35 @@ def test_export_keeps_the_recording_names_and_the_source_time(tartan_root, tmp_p
     expected = [s.timestamp for r in episodes(tartan) for s in aligned_frames(r)]
     got = reloaded.hf_dataset.with_format(None)["observation.source_time"]  # float64 on disk
     np.testing.assert_allclose(got, expected, rtol=0, atol=1e-6)
+
+
+def _shift_camera_clock(seq, seconds=5.0):
+    path = Path(seq) / config.CAMERA / "timestamps.txt"
+    stamps = np.loadtxt(path) + seconds
+    path.write_text("".join(f"{x:.6f}\n" for x in stamps))
+
+
+def test_empty_recording_is_skipped_by_validate_and_export(tartan_root, tmp_path, capsys):
+    """Review 2026-12-09: the dry-run accepted a recording with no aligned frame
+    that the export then refused half-way; both now skip it, and say so."""
+    root = Path(tartan_root)
+    _shift_camera_clock(root / "forest_00")          # the first one: it used to give an IndexError
+
+    _, counts = validate(load_tartan(tartan_root))
+    assert counts[0] == 0 and counts[1] > 0
+    assert "forest_00" in capsys.readouterr().out
+
+    written = to_lerobot(load_tartan(tartan_root), "apairo-demo/skip", push=False, root=tmp_path / "ds")
+    assert written.num_episodes == 1 and written.num_frames == counts[1]
+
+
+def test_load_tartan_fallback_skips_a_recording_without_cmd(tartan_root, capsys):
+    """Review 2026-12-09: the fallback probed with ``cmd`` and raised KeyError on a
+    recording extracted without it, instead of skipping that recording."""
+    import shutil
+
+    root = Path(tartan_root)
+    shutil.rmtree(root / "forest_01" / "cmd")
+    loaded = load_tartan(tartan_root)
+    assert len(loaded) == 1
+    assert "forest_01" in capsys.readouterr().out

@@ -33,7 +33,7 @@ def load_tartan(root: str):
     try:
         return TartanKittiDataset(root, keys=keys)
     except KeyError:
-        probe = TartanKittiDataset(root, keys=[config.ACTION])
+        probe = TartanKittiDataset(root, keys=[config.STATE])
         if not getattr(probe, "_is_root", False):
             raise
         complete = [s for s in probe.sequences if set(keys) <= set(s.available)]
@@ -75,6 +75,24 @@ def aligned_frames(episode):
     return frames
 
 
+def _non_empty(recordings: list) -> list:
+    """``(recording, aligned frames)`` of the recordings with at least one frame
+    on the camera clock; the others (no mask within the tolerance, e.g. a
+    shifted clock) are skipped and named, the same way by the dry-run and the
+    export."""
+    kept, skipped = [], []
+    for recording in recordings:
+        frames = aligned_frames(recording)
+        (kept if len(frames) else skipped).append((recording, frames))
+    if skipped:
+        print(f"skipping {len(skipped)} recording(s) with no frame aligned within "
+              f"{config.TOLERANCE} s: {', '.join(str(r.name) for r, _ in skipped)}")
+    if not kept:
+        raise ValueError("no recording has a frame aligned on the camera clock; "
+                         "check that the camera, mask and pose timestamps share one clock")
+    return kept
+
+
 def to_lerobot(tartan: TartanKittiDataset, repo_id: str, *, push: bool = False, root=None):
     """Write an apairo TartanDrive dataset to a LeRobotDataset and return it.
 
@@ -86,8 +104,8 @@ def to_lerobot(tartan: TartanKittiDataset, repo_id: str, *, push: bool = False, 
     """
     from lerobot.datasets.lerobot_dataset import LeRobotDataset
 
-    recordings = episodes(tartan)
-    probe = aligned_frames(recordings[0])[0]
+    recordings = _non_empty(episodes(tartan))
+    probe = recordings[0][1][0]
 
     dataset = LeRobotDataset.create(
         repo_id=repo_id,
@@ -101,9 +119,9 @@ def to_lerobot(tartan: TartanKittiDataset, repo_id: str, *, push: bool = False, 
     # the multi-rate sensors, so all that remains is to copy the frames across.
     # ``meta/apairo_recordings.json`` maps the episodes back to their recordings.
     index = []
-    for recording in recordings:
+    for recording, frames in recordings:
         first_episode = dataset.meta.total_episodes
-        for sample in aligned_frames(recording):
+        for sample in frames:
             dataset.add_frame(frame_of(sample))
         dataset.save_episode()
         index.append({"recording": recording.name,
@@ -120,11 +138,13 @@ def validate(tartan: TartanKittiDataset):
     """Exercise the apairo read path without lerobot, asserting every mapped
     array matches the declared schema. Returns ``(features, per_episode_counts)``."""
     recordings = episodes(tartan)
-    features = build_features(aligned_frames(recordings[0])[0])
+    kept = _non_empty(recordings)
+    features = build_features(kept[0][1][0])
 
+    by_recording = {id(r): f for r, f in kept}
     counts = []
     for recording in recordings:
-        frames = aligned_frames(recording)
+        frames = by_recording.get(id(recording), ())   # a skipped recording counts 0
         for sample in frames:
             frame = frame_of(sample)
             for name, spec in features.items():
