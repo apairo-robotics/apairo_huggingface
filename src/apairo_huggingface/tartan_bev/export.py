@@ -32,9 +32,9 @@ the pose are read at the scan itself:
   the scan and the matched image in it.
 
 TartanDrive repeats some scans under the same stamp (identical points, pose
-re-registered within mm); the export keeps one scan of each repeat -- the last:
-``synchronize`` resolves a shared reference stamp to the later scan -- so
-LeRobot frames are distinct instants.
+re-registered within mm); the export keeps one scan of each repeat -- the last
+at the stamp, chosen here rather than left to ``synchronize`` -- so LeRobot
+frames are distinct instants.
 Scans without a valid GICP pose or INS attitude (all-unknown grids) are not
 exported either.
 Grid layout: :mod:`apairo_huggingface.bev_grid` (row 0 = 30 m ahead, column
@@ -66,16 +66,18 @@ def _grid3(grid: np.ndarray) -> np.ndarray:
 
 def scan_clock(view):
     """The recording on the scan clock: ``(ds, synced, keep)``, ``keep`` the synced
-    frames exported: one per repeated stamp (``synchronize`` maps every tick of a
-    shared stamp to the last scan at it, so that scan is the one kept), and only
-    scans with a valid pose and attitude (the others' grids are all-unknown)."""
+    frames exported: one per repeated stamp, the last scan at it, and only scans
+    with a valid pose and attitude (the others' grids are all-unknown)."""
     ds = open_view(view, SYNC_KEYS + [config.POSES, config.POSE_VALID, config.ATTITUDE,
                                       config.BEV_ELEVATION, config.BEV_GEOMETRY])
     synced = ds.synchronize(reference=config.BEV_TRAV, method="nearest", tolerance=config.TOLERANCE)
     stamps = np.asarray(ds.timestamps[config.BEV_TRAV], dtype=np.float64)
     scans = np.asarray(synced.frame_indices[config.BEV_TRAV])
-    first = np.concatenate([[True], np.diff(stamps[scans]) > 0])
-    keep = np.flatnonzero(first & valid_scans(ds)[scans])
+    # The last tick of each run of equal stamps: synchronize() pairs repeated
+    # reference stamps row for row (apairo >= 0.11.1) or maps them all to the
+    # last scan (before); either way the last tick holds the last scan.
+    last = np.concatenate([np.diff(stamps[scans]) > 0, [True]])
+    keep = np.flatnonzero(last & valid_scans(ds)[scans])
     return ds, synced, keep
 
 
