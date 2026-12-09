@@ -113,3 +113,30 @@ def test_lerobot_round_trip(labelled, monkeypatch, tmp_path):
         np.testing.assert_allclose(data[i]["observation.state"].numpy(), expected[i]["observation.state"])
         np.testing.assert_allclose(data[i]["action"].numpy(), expected[i]["action"])
     assert data[0]["observation.images.front"].shape == (3, 600, 960)
+
+
+@pytest.mark.parametrize("camera", ["zedx_right", "basler"])
+def test_export_follows_the_camera_footprint_and_name(camera, tmp_path, monkeypatch):
+    """Review 2026-12-09: ``export --camera basler`` filtered on the path ahead although its
+    mask carries the past footprint, and named the rear image ``images.front``;
+    zedx_right was missing from the packaged declaration (KeyError)."""
+    from apairo_huggingface.fomo.calibration import FOOTPRINT
+
+    monkeypatch.setattr(export, "MIN_FUTURE_PATH", MIN_FUTURE_PATH)
+    traj = tmp_path / "2024-11-21" / "red_synth"
+    cam_us = _trajectory(traj, camera=camera)
+    label_scans(traj)
+    label_scans(traj, footprint="past")
+    n = label_images(traj, camera=camera)
+    rows = list(export.frames(traj, camera=camera))
+    key = "observation.images." + ("rear" if FOOTPRINT[camera] == "past" else "front")
+    assert key in rows[0]
+    assert key in export.features(600, 960, camera)
+    assert rows
+    t_cam = (np.asarray(cam_us[:n]) - T0) * 1e-6
+    path = distance(t_cam)                                  # driven so far, at each image
+    total = distance((N_SCANS - 1) * 0.1)
+    keep = path >= MIN_FUTURE_PATH if FOOTPRINT[camera] == "past" else total - path >= MIN_FUTURE_PATH
+    assert len(rows) == int(keep.sum())
+    if FOOTPRINT[camera] == "past":
+        assert all((r["observation.traversability_mask"] == 1).any() for r in rows)

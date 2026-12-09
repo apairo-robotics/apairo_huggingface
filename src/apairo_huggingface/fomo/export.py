@@ -20,13 +20,14 @@ from PIL import Image
 from apairo_transform.interp import Se3Interp
 
 from . import config
+from .calibration import FOOTPRINT
 from .labeling import load_poses, open_trajectory
 
 FPS = 10
 ROBOT_TYPE = "clearpath_warthog"
 TASK = "drive the robot along the forest trail"
 DOWNSCALE = 2                 # 1920x1200 -> 960x600
-MIN_FUTURE_PATH = 10.0        # m; frames closer to the end have no corridor ahead
+MIN_FUTURE_PATH = 10.0        # m; frames with less path ahead (forward cameras) or behind (rear one) have no corridor
 STATE_NAMES = ["x", "y", "z", "qx", "qy", "qz", "qw"]
 ACTION_NAMES = ["linear_velocity", "angular_velocity"]
 ENV_NAMES = ["snow_depth_m", "air_temperature_c"]
@@ -116,6 +117,11 @@ def aligned(traj_dir, camera: str = config.CAMERA):
     )
 
 
+def image_key(camera: str) -> str:
+    """LeRobot feature of a camera's image: ``front`` for the forward ZED X, ``rear`` for the Basler."""
+    return "observation.images." + ("rear" if FOOTPRINT[camera] == "past" else "front")
+
+
 def frames(traj_dir, camera: str = config.CAMERA):
     """Yield LeRobot frame dicts for one trajectory."""
     traj_dir = Path(traj_dir)
@@ -133,7 +139,8 @@ def frames(traj_dir, camera: str = config.CAMERA):
         sample = sync[k]
         t = float(sample.timestamp)
         here = np.interp(t, poses_ts, path)
-        if path[-1] - here < MIN_FUTURE_PATH:
+        # The mask of a forward camera needs path ahead, the rear one path behind.
+        if (here if FOOTPRINT[camera] == "past" else path[-1] - here) < MIN_FUTURE_PATH:
             continue
         world_base = np.asarray(sample.data[config.POSES]) @ lidar_from_base
         if origin is None:
@@ -146,7 +153,7 @@ def frames(traj_dir, camera: str = config.CAMERA):
         size = (image.width // DOWNSCALE, image.height // DOWNSCALE)
         mask_small = np.asarray(Image.fromarray(mask).resize(size, Image.NEAREST))
         yield {
-            "observation.images.front": np.asarray(image.resize(size, Image.BILINEAR)),
+            image_key(camera): np.asarray(image.resize(size, Image.BILINEAR)),
             "observation.traversability_mask": np.repeat(mask_small[:, :, None], 3, axis=2),
             "observation.state": np.concatenate([pose[:3, 3], _quat_xyzw(pose[:3, :3])]).astype(np.float32),
             "observation.environment": env,
@@ -155,9 +162,9 @@ def frames(traj_dir, camera: str = config.CAMERA):
         }
 
 
-def features(height: int, width: int) -> dict:
+def features(height: int, width: int, camera: str = config.CAMERA) -> dict:
     return {
-        "observation.images.front": {
+        image_key(camera): {
             "dtype": "video", "shape": (height, width, 3),
             "names": ["height", "width", "channel"],
         },
@@ -179,9 +186,9 @@ def to_lerobot(traj_dirs, repo_id: str, *, camera: str = config.CAMERA, root=Non
 
     traj_dirs = [Path(t) for t in traj_dirs]
     probe = next(frames(traj_dirs[0], camera))
-    h, w, _ = probe["observation.images.front"].shape
+    h, w, _ = probe[image_key(camera)].shape
     dataset = LeRobotDataset.create(
-        repo_id=repo_id, fps=FPS, features=features(h, w),
+        repo_id=repo_id, fps=FPS, features=features(h, w, camera),
         robot_type=ROBOT_TYPE, root=root,
     )
     for traj in traj_dirs:
