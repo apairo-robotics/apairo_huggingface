@@ -97,13 +97,12 @@ class FomoBinFormat(Format):
         return FomoBinLoader(str(directory), files=files, fields=meta.get("fields"))
 
     def detect(self, directory: Path) -> bool:
-        # Claim a directory only when its first scan is not float32 quadruples
-        # but whole 26-byte records -- the built-in ``bin`` would refuse it.
-        first = next(iter(self.data_files(directory)), None)
-        if first is None:
-            return False
-        size = first.stat().st_size
-        return size % RECORD.itemsize == 0 and size % 16 != 0
+        # Claim a directory as soon as one scan is not float32 quadruples but
+        # whole 26-byte records -- the built-in ``bin`` would refuse it. One
+        # scan alone can be both (N a multiple of 8 gives 26 N = 16 M), so every
+        # scan is sized: a KITTI folder never has a size that is not a multiple of 16.
+        sizes = [f.stat().st_size for f in self.data_files(directory)]
+        return any(s % RECORD.itemsize == 0 and s % 16 != 0 for s in sizes)
 
     def facts(self, directory: Path, meta: dict, files: list[str] | None = None) -> Facts:
         if files is None:

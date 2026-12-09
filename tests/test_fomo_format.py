@@ -64,3 +64,12 @@ def test_entry_point_makes_the_format_available():
     from apairo.core.formats import get_format
 
     assert get_format("fomo_bin").name == "fomo_bin"
+
+
+def test_detect_does_not_stop_at_a_first_scan_that_is_also_float32_quadruples(tmp_path):
+    """Review 2026-12-09: a first scan of 8k points is 208 k bytes, a multiple of 16
+    too, so the built-in ``bin`` took the folder and read it as garbage."""
+    t0 = 1_760_456_485_500_000
+    for k, n in enumerate((8, 5, 7)):
+        _scan(tmp_path / f"{t0 + k * 100_000}.bin", n, t0)
+    assert FomoBinFormat().detect(tmp_path)
