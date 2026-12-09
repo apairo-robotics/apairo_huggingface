@@ -3,8 +3,12 @@
 The bucket lists one prefix per ``<deployment>/<trajectory>``; ``sizes.json``
 gives every sensor's size. Files already present with the right size are
 skipped, so an interrupted download resumes.
+
+Names read from the bucket (keys, trajectory names) only ever select a file
+under the destination: one that would land outside it is refused.
 """
 import concurrent.futures as cf
+import html
 import json
 import re
 import time
@@ -40,15 +44,33 @@ def list_keys(prefix):
         if token:
             q["continuation-token"] = token
         xml = get(f"{BUCKET}/?{urllib.parse.urlencode(q)}").decode()
-        keys += [(k, int(s)) for k, s in re.findall(r"<Key>(.*?)</Key>.*?<Size>(\d+)</Size>", xml)]
+        keys += [(html.unescape(k), int(s))
+                 for k, s in re.findall(r"<Key>(.*?)</Key>.*?<Size>(\d+)</Size>", xml)]
         m = re.search(r"<NextContinuationToken>(.*?)</NextContinuationToken>", xml)
         if not m:
             return keys
         token = m.group(1)
 
 
+def inside(root, relative: str) -> Path:
+    """``root / relative``, refused unless it stays under ``root``.
+
+    ``relative`` comes from the bucket: a key such as
+    ``data/<traj>/robosense/../../../x`` must not write outside the
+    destination.
+    """
+    parts = relative.split("/")
+    if relative.startswith("/") or "\\" in relative or any(p in ("", ".", "..") for p in parts):
+        raise ValueError(f"refused {relative!r}: not a plain relative path")
+    root = Path(root)
+    out = root.joinpath(*parts)
+    if not out.resolve().is_relative_to(root.resolve()):
+        raise ValueError(f"refused {relative!r}: it leaves {root}")
+    return out
+
+
 def fetch(key, size, dest_root):
-    out = dest_root / key.removeprefix("data/")
+    out = inside(dest_root, key.removeprefix("data/"))
     if out.exists() and out.stat().st_size == size:
         return 0
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -76,6 +98,7 @@ def catalog() -> dict:
 def fetch_trajectory(traj: str, dest_root, subdirs=SENSORS, workers: int = 24) -> Path:
     """Download ``<deployment>/<trajectory>`` under ``dest_root``; return its dir."""
     dest_root = Path(dest_root)
+    traj_dir = inside(dest_root, traj)
     prefix = f"data/{traj}/"
     keys = list_keys(prefix)
     wanted = [(k, s) for k, s in keys
@@ -89,4 +112,4 @@ def fetch_trajectory(traj: str, dest_root, subdirs=SENSORS, workers: int = 24) -
             if i % 500 == 0:
                 print(f"{i}/{len(wanted)} {done / 1e9:.1f} GB", flush=True)
     print(f"{traj}: done", flush=True)
-    return dest_root / traj
+    return traj_dir
