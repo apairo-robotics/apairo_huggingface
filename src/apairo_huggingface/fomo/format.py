@@ -82,6 +82,14 @@ class FomoBinLoader(AbstractLoader):
         return (len(self.fields),)
 
 
+def _t_matches_stem(path: Path, tolerance_us: int = 10_000_000) -> bool:
+    """True if the first record of ``path`` reads as a FoMo point stamped near the file's own stamp."""
+    if not path.stem.isdigit() or int(path.stem) < 10**12 or path.stat().st_size == 0:   # not a us epoch
+        return False
+    first = np.fromfile(path, dtype=RECORD, count=1)
+    return abs(int(first["t"][0]) - int(path.stem)) <= tolerance_us
+
+
 class FomoBinFormat(Format):
     """Packed 26-byte FoMo lidar records, one ``.bin`` per scan."""
 
@@ -98,11 +106,13 @@ class FomoBinFormat(Format):
 
     def detect(self, directory: Path) -> bool:
         # Claim a directory as soon as one scan is not float32 quadruples but
-        # whole 26-byte records -- the built-in ``bin`` would refuse it. One
-        # scan alone can be both (N a multiple of 8 gives 26 N = 16 M), so every
-        # scan is sized: a KITTI folder never has a size that is not a multiple of 16.
-        sizes = [f.stat().st_size for f in self.data_files(directory)]
-        return any(s % RECORD.itemsize == 0 and s % 16 != 0 for s in sizes)
+        # whole 26-byte records -- the built-in ``bin`` would refuse it. A scan
+        # of 8 k points is both (26 N = 16 M): it is then told by its first
+        # record, whose ``t`` (us) sits near the microsecond stamp in its name.
+        files = list(self.data_files(directory))
+        if any((s := f.stat().st_size) % RECORD.itemsize == 0 and s % 16 != 0 for f in files):
+            return True
+        return bool(files) and files[0].stat().st_size % RECORD.itemsize == 0 and _t_matches_stem(files[0])
 
     def facts(self, directory: Path, meta: dict, files: list[str] | None = None) -> Facts:
         if files is None:

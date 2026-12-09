@@ -73,3 +73,17 @@ def test_detect_does_not_stop_at_a_first_scan_that_is_also_float32_quadruples(tm
     for k, n in enumerate((8, 5, 7)):
         _scan(tmp_path / f"{t0 + k * 100_000}.bin", n, t0)
     assert FomoBinFormat().detect(tmp_path)
+
+
+def test_detect_a_folder_whose_scans_are_all_a_multiple_of_8_points(tmp_path):
+    """Review 2026-12-09: with every scan of 8 k points the sizes cannot tell the format;
+    the first record's time, near the stamp of the file name, does."""
+    t0 = 1_760_456_485_500_000
+    for k in range(3):
+        _scan(tmp_path / f"{t0 + k * 100_000}.bin", 16, t0 + k * 100_000)
+    assert FomoBinFormat().detect(tmp_path)
+
+
+def test_detect_leaves_float32_scans_with_a_numeric_name_to_the_builtin_bin(tmp_path):
+    np.random.default_rng(0).random((16, 4), dtype=np.float32).tofile(tmp_path / "1760456485500000.bin")
+    assert not FomoBinFormat().detect(tmp_path)
