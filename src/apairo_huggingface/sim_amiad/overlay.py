@@ -22,6 +22,7 @@ from apairo.core.sample import Sample
 from apairo_preprocess import LidarCameraProjection
 
 from . import config
+from .export import nearest_within
 from .labeling import POINT_SEM, TRAV_MASK, TRAV_TRAJ
 
 PALETTE = np.zeros((256, 3), dtype=np.uint8)
@@ -47,9 +48,9 @@ def overlay(seq_dir, k: int, out_png, scale: int = 2) -> Path:
     seq_dir = Path(seq_dir)
     lidar_ts = np.loadtxt(seq_dir / config.LIDAR / "timestamps.txt", ndmin=1)
     cam_ts = np.loadtxt(seq_dir / config.RGB / "timestamps.txt", ndmin=1)
-    c = int(np.argmin(np.abs(cam_ts - lidar_ts[k])))
-    if abs(cam_ts[c] - lidar_ts[k]) > config.SYNC_TOLERANCE:
-        raise ValueError(f"scan {k}: no image on its stamp")
+    sem_ts = np.loadtxt(seq_dir / config.SEMANTIC / "timestamps.txt", ndmin=1)
+    c = nearest_within(cam_ts, lidar_ts[k], f"image for scan {k}")
+    m = nearest_within(sem_ts, lidar_ts[k], f"segmentation for scan {k}")   # its own stamps
     cal = RawDataset(seq_dir, keys=[config.LIDAR]).calibration
     proj = LidarCameraProjection(intrinsics=cal.get_intrinsics(config.CAMERA_FRAME),
                                  extrinsics=cal.get_tf(config.LIDAR_FRAME, config.CAMERA_FRAME),
@@ -58,7 +59,7 @@ def overlay(seq_dir, k: int, out_png, scale: int = 2) -> Path:
     uv = proj(Sample(data={"lidar": pts}))
     ok = np.isfinite(uv[:, 0])
     rgb = np.asarray(Image.open(seq_dir / config.RGB / f"{c:06d}.png").convert("RGB"))
-    sem_img = np.asarray(Image.open(seq_dir / config.SEMANTIC / f"{c:06d}.png"))
+    sem_img = np.asarray(Image.open(seq_dir / config.SEMANTIC / f"{m:06d}.png"))
     sem = np.load(seq_dir / POINT_SEM / f"{k:06d}.npy")
     trav = np.load(seq_dir / TRAV_TRAJ / f"{k:06d}.npy")
     tm = np.asarray(Image.open(seq_dir / TRAV_MASK / f"{k:06d}.png"))

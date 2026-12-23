@@ -369,3 +369,35 @@ def test_a_limited_labelling_does_not_count_as_the_sequence_done(tmp_path, monke
                 labeling.label_sequence(tmp_path, limit=limit)
         else:
             assert labeling.label_sequence(tmp_path, limit=limit) == {}
+
+
+def test_overlay_takes_the_segmentation_on_the_scan_stamp(tmp_path, monkeypatch):
+    """The segmentation has its own stamps: the image index is not its index when
+    one message of either topic is missing."""
+    from apairo_huggingface.sim_amiad import overlay as ov
+
+    class NoProjection:
+        def __init__(self, **kw):
+            pass
+
+        def __call__(self, sample):
+            return np.full((len(sample.data["lidar"]), 3), np.nan)
+
+    calibration = SimpleNamespace(get_intrinsics=lambda frame: None, get_tf=lambda a, b: None)
+    monkeypatch.setattr(ov, "RawDataset", lambda *a, **kw: SimpleNamespace(calibration=calibration))
+    monkeypatch.setattr(ov, "LidarCameraProjection", NoProjection)
+    for name in (config.LIDAR, config.RGB, config.SEMANTIC, ov.POINT_SEM, ov.TRAV_TRAJ, ov.TRAV_MASK):
+        (tmp_path / name).mkdir()
+    ground, other = config.NAME_TO_ID["ground"], config.NAME_TO_ID["vegetation"]
+    np.savetxt(tmp_path / config.LIDAR / "timestamps.txt", [0.0, 0.1])
+    np.savetxt(tmp_path / config.RGB / "timestamps.txt", [0.0, 0.1])
+    np.savetxt(tmp_path / config.SEMANTIC / "timestamps.txt", [0.1, 0.2])   # the first one is missing
+    for i in range(2):
+        Image.fromarray(np.zeros((4, 4, 3), np.uint8)).save(tmp_path / config.RGB / f"{i:06d}.png")
+        Image.fromarray(np.full((4, 4), (ground, other)[i], np.uint8)).save(tmp_path / config.SEMANTIC / f"{i:06d}.png")
+    np.save(tmp_path / config.LIDAR / "000001.npy", np.zeros((1, 3), np.float32))
+    np.save(tmp_path / ov.POINT_SEM / "000001.npy", np.array([config.NO_DATA], np.uint8))
+    np.save(tmp_path / ov.TRAV_TRAJ / "000001.npy", np.zeros(1, np.uint8))
+    Image.fromarray(np.full((4, 4), config.NO_DATA, np.uint8)).save(tmp_path / ov.TRAV_MASK / "000001.png")
+    grid = np.asarray(Image.open(ov.overlay(tmp_path, 1, tmp_path / "o.png", scale=1)))
+    np.testing.assert_array_equal(grid[0, 4], ov.PALETTE[ground])       # top right panel
