@@ -194,17 +194,6 @@ def label_sequence(seq_dir, *, overwrite: bool = False, limit: int | None = None
     """Write point_sem, trav_traj and trav_mask for every lidar scan of ``seq_dir``."""
     t0 = time.time()
     seq_dir = Path(seq_dir)
-    if (seq_dir / TRAV_MASK / "timestamps.txt").exists() and not overwrite:
-        logger.info("%s: labels exist, skipping", seq_dir)
-        return {}
-    for name in (POINT_SEM, TRAV_TRAJ, TRAV_MASK):
-        try:
-            RawDataset.remove_channel(seq_dir, name, data=True)
-        except (KeyError, FileNotFoundError):
-            pass
-        shutil.rmtree(seq_dir / name, ignore_errors=True)
-        (seq_dir / name).mkdir()
-
     keys = [config.LIDAR, config.SEMANTIC, config.DEPTH, config.POSE]
     ds = open_sequence(seq_dir, keys)
     sync = ds.synchronize(reference=config.LIDAR,
@@ -214,6 +203,18 @@ def label_sequence(seq_dir, *, overwrite: bool = False, limit: int | None = None
         if off.max() > config.SYNC_TOLERANCE:
             raise ValueError(f"{k}: a scan has no {k} within {config.SYNC_TOLERANCE} s (max {off.max():.4f})")
     n = len(sync) if limit is None else min(limit, len(sync))
+    # A ``limit`` run leaves partial labels: done only if they cover this request.
+    done = seq_dir / TRAV_MASK / "timestamps.txt"
+    if done.exists() and not overwrite and len(np.loadtxt(done, ndmin=1)) >= n:
+        logger.info("%s: labels exist, skipping", seq_dir)
+        return {}
+    for name in (POINT_SEM, TRAV_TRAJ, TRAV_MASK):
+        try:
+            RawDataset.remove_channel(seq_dir, name, data=True)
+        except (KeyError, FileNotFoundError):
+            pass
+        shutil.rmtree(seq_dir / name, ignore_errors=True)
+        (seq_dir / name).mkdir()
     # Derived files are named by the RAW lidar index, so point_sem/000123.npy
     # is row-aligned with lidar/000123.npy even when sync drops edge scans.
     raw_index = np.asarray(sync.frame_indices[config.LIDAR])[:n]

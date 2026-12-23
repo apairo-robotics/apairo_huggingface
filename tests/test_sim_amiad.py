@@ -330,3 +330,42 @@ def test_two_cmd_vel_on_one_clock_tick_keep_the_last(tmp_path, monkeypatch):
     ex.extract("fake.mcap", tmp_path / "seq", classes_json=classes, workers=1)
     cmd = np.load(tmp_path / "seq" / "cmd_vel" / "cmd_vel.npy")
     assert cmd[:, 0].tolist() == [i + 0.5 for i in range(4)]
+
+
+def test_a_limited_labelling_does_not_count_as_the_sequence_done(tmp_path, monkeypatch):
+    """``process --limit`` left partial labels that a later full ``process`` took as
+    complete; the export then silently wrote the short sequence."""
+    from apairo_huggingface.sim_amiad import labeling
+
+    class Recompute(Exception):
+        pass
+
+    class Sync:
+        def __len__(self):
+            return 10
+
+        def time_offsets(self, key):
+            return np.zeros(10)
+
+        frame_indices = {config.LIDAR: np.arange(10)}
+
+    class Sequence:
+        timestamps = {config.LIDAR: np.arange(10) / 60}
+
+        def synchronize(self, **kw):
+            return Sync()
+
+        @property
+        def calibration(self):
+            raise Recompute
+
+    monkeypatch.setattr(labeling, "open_sequence", lambda seq_dir, keys: Sequence())
+    done = tmp_path / labeling.TRAV_MASK / "timestamps.txt"
+    for written, limit, redo in ((3, None, True), (3, 3, False), (3, 4, True), (10, None, False)):
+        done.parent.mkdir(exist_ok=True)
+        np.savetxt(done, np.arange(written) / 60)
+        if redo:
+            with pytest.raises(Recompute):
+                labeling.label_sequence(tmp_path, limit=limit)
+        else:
+            assert labeling.label_sequence(tmp_path, limit=limit) == {}
