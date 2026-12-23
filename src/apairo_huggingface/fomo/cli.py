@@ -120,14 +120,18 @@ def cmd_verify(args) -> None:
 
 
 def cmd_run(args) -> None:
-    from .fetch import catalog, fetch_trajectory
+    from .fetch import catalog, fetch_trajectory, inside
 
     root = Path(args.root)
     for dep, trajs in catalog().items():
         for name in trajs:
             if not name.startswith(args.color + "_"):
                 continue
-            traj_dir = root / dep / name
+            try:
+                traj_dir = inside(root, f"{dep}/{name}")  # names come from the bucket
+            except ValueError as exc:
+                logging.warning("%s/%s skipped: %s", dep, name, exc)
+                continue
             if (traj_dir / "apairo_fomo_report.json").exists() and not args.overwrite:
                 logging.info("%s/%s: already processed", dep, name)
                 continue
