@@ -17,6 +17,7 @@ from apairo import TartanKittiDataset
 from . import config
 from .features import build_features
 from .mappings import channel_transforms, frame_of
+from .reference_poses import has_ins_fix
 
 
 def load_tartan(root: str):
@@ -62,11 +63,18 @@ def aligned_frames(episode):
     Transforms are applied *after* ``synchronize`` on purpose: a transform set on
     the pre-sync dataset is dropped, because the synchronized view resamples from
     the raw channels. The state is made relative to the pose of the episode's
-    first synchronized frame, read raw (float64) before any cast.
+    first synchronized frame, read raw (float64) before any cast. A frame whose
+    INS row is not a solution has no state: it is left out, like a frame without
+    an image, and ``observation.source_time`` shows the gap.
     """
     frames = episode.synchronize(
         reference=config.REFERENCE, method=config.METHOD, tolerance=config.TOLERANCE
     )
+    total = len(frames)
+    if total:
+        frames = frames.filter(config.STATE, has_ins_fix)
+        if len(frames) < total:
+            print(f"{episode.name}: {total - len(frames)} frame(s) without an INS solution left out")
     if not len(frames):
         return frames
     origin = np.asarray(frames[0].data[config.STATE], dtype=np.float64)[: config.POSE_DIM]
@@ -78,17 +86,17 @@ def aligned_frames(episode):
 def _non_empty(recordings: list) -> list:
     """``(recording, aligned frames)`` of the recordings with at least one frame
     on the camera clock; the others (no mask within the tolerance, e.g. a
-    shifted clock) are skipped and named, the same way by the dry-run and the
+    shifted clock, or no INS solution at all) are skipped and named, the same way by the dry-run and the
     export."""
     kept, skipped = [], []
     for recording in recordings:
         frames = aligned_frames(recording)
         (kept if len(frames) else skipped).append((recording, frames))
     if skipped:
-        print(f"skipping {len(skipped)} recording(s) with no frame aligned within "
-              f"{config.TOLERANCE} s: {', '.join(str(r.name) for r, _ in skipped)}")
+        print(f"skipping {len(skipped)} recording(s) with no usable frame (aligned within "
+              f"{config.TOLERANCE} s, with an INS solution): {', '.join(str(r.name) for r, _ in skipped)}")
     if not kept:
-        raise ValueError("no recording has a frame aligned on the camera clock; "
+        raise ValueError("no recording has a usable frame on the camera clock; "
                          "check that the camera, mask and pose timestamps share one clock")
     return kept
 

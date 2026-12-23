@@ -34,6 +34,16 @@ logger = logging.getLogger(__name__)
 LIDAR = "velodyne_0"
 
 
+def has_ins_fix(rows: np.ndarray) -> np.ndarray:
+    """Whether a ``gps_odom`` row (or each of ``(N, >=7)`` rows) is a solution.
+
+    Without one the INS writes latitude 0, longitude 0 with the identity
+    attitude: a finite pose, thousands of kilometres away.
+    """
+    offset = np.asarray(rows, dtype=np.float64)[..., :2] - config.INS_NO_FIX
+    return np.hypot(offset[..., 0], offset[..., 1]) > 1.0
+
+
 def ins() -> ReferencePoses:
     """The INS lookup with the rig's measured constants."""
     return ReferencePoses(
@@ -62,6 +72,8 @@ def write_ins_poses(seq_dir, *, overwrite: bool = False) -> bool:
 
     odom = seq_dir / config.STATE
     rows = np.load(odom / "odometry.npy")
+    # The speed bound alone would keep the inside of a run without a solution.
+    rows = np.where(has_ins_fix(rows)[:, None], rows, np.nan)
     row_times = np.loadtxt(odom / "timestamps.txt")
     scan_times = np.asarray(TartanKittiDataset(seq_dir, keys=[LIDAR]).timestamps[LIDAR], dtype=np.float64)
     poses, valid = ins()(rows, row_times, scan_times)

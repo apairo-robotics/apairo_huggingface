@@ -23,6 +23,8 @@ POSE_SOURCES = {"ins": "ins_poses", "gicp": "gicp_poses", "kissicp": "kissicp_po
 INS_CLOCK_OFFSET = -0.05      # s, INS clock minus lidar clock; measured -0.06 / -0.05
                               # on turnpike_afternoon_fall / down_meadows
 INS_MAX_GAP = 0.1             # s; INS rows every 0.02 s, a longer hole leaves its scans without a pose
+INS_NO_FIX = (0.0, -166021.443)  # x, y (m) the INS writes when it has no solution: the UTM
+                              # coordinates of latitude 0, longitude 0
 MAX_SPEED = 20.0              # m/s; top speed bound, 14.5 m/s is the fastest measured
 TRAV_TRAJ = "trav_traj"       # per-point labels channel: 1 / 0 / UNKNOWN
 LIDAR_UV = "lidar_uv"         # per-point [u, v, depth] channel

@@ -92,3 +92,25 @@ def test_cli_labels_with_the_chosen_source(seq):
     label_main(["--root", str(seq), "--poses", "gicp"])
     assert not (seq / config.POSES).exists()  # the INS was not used
     assert (np.load(seq / config.TRAV_TRAJ / "000000.npy") == 1).any()
+
+
+def test_a_run_of_scans_without_an_ins_solution_is_invalid(tartan_root_raw):
+    """2026-12-23, published tartandrive_offroad: without a solution the INS writes latitude
+    0, longitude 0. The speed bound refused only the two ends of such a run: the scans
+    inside it, at rest with respect to each other, were labelled from that pose."""
+    from pathlib import Path
+
+    from apairo_huggingface import config
+    from apairo_huggingface.reference_poses import write_ins_poses
+
+    seq = Path(tartan_root_raw) / "forest_00"
+    path = seq / config.STATE / "odometry.npy"
+    rows = np.load(path)
+    rows[:, 0] += 4_479_748.098
+    rows[:, 1] -= 603_117.905
+    rows[11:, :config.POSE_DIM] = [0.0, -166021.4430805405, 0.0, 0.0, -0.0, 0.0, 1.0]
+    np.save(path, rows)
+
+    write_ins_poses(seq)
+    valid = [bool(np.load(f)) for f in sorted((seq / config.POSE_VALID).glob("*.npy"))]
+    assert valid == [True, True, False, False, False, False]

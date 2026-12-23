@@ -152,3 +152,42 @@ def test_load_tartan_fallback_skips_a_recording_without_cmd(tartan_root, capsys)
     loaded = load_tartan(tartan_root)
     assert len(loaded) == 1
     assert "forest_01" in capsys.readouterr().out
+
+
+NO_FIX = [0.0, -166021.4430805405, 0.0, 0.0, -0.0, 0.0, 1.0]   # UTM of latitude 0, longitude 0
+
+
+def _lose_ins_fix(seq, first, last):
+    """The INS writes the null solution on the frames ``first..last`` (50 Hz rows,
+    the first frame at row 5), as recorded in the published dataset."""
+    path = Path(seq) / config.STATE / "odometry.npy"
+    rows = np.load(path)
+    rows[5 * first + 3:5 * last + 8, :config.POSE_DIM] = NO_FIX
+    np.save(path, rows)
+
+
+@pytest.mark.parametrize("lost", [(4, 5), (0, 1)], ids=["last frames", "first frames"])
+def test_frames_without_an_ins_solution_are_left_out(tartan_root, lost, capsys):
+    """2026-12-23, published tartandrive_offroad, episode 18, frames 61 and 62: the INS
+    had no solution and wrote latitude 0, longitude 0; the state jumped 4500 km. On the
+    first frame, the whole episode would be relative to that point."""
+    seq = Path(tartan_root) / "forest_00"
+    _utm_odometry(seq)
+    before = np.loadtxt(seq / config.CAMERA / "timestamps.txt")
+    _lose_ins_fix(seq, *lost)
+
+    recording = next(r for r in episodes(load_tartan(tartan_root)) if r.name == "forest_00")
+    frames = aligned_frames(recording)
+    kept = [i for i in range(len(before)) if not lost[0] <= i <= lost[1]]
+    np.testing.assert_allclose([s.timestamp for s in frames], before[kept], atol=1e-6)
+    states = np.stack([np.asarray(s.data[config.STATE]) for s in frames])
+    np.testing.assert_allclose(states[:, 0], 0.26 * np.arange(len(kept)), atol=1e-4)
+    assert "2 frame(s) without an INS solution" in capsys.readouterr().out
+
+
+def test_a_recording_without_any_ins_solution_is_skipped(tartan_root, capsys):
+    """Same defect, over a whole recording: skipped and named, like one that does not align."""
+    _lose_ins_fix(Path(tartan_root) / "forest_00", 0, 5)
+    _, counts = validate(load_tartan(tartan_root))
+    assert counts[0] == 0 and counts[1] > 0
+    assert "forest_00" in capsys.readouterr().out

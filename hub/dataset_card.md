@@ -136,7 +136,7 @@ frame["observation.source_time"]            # camera time of the frame, in secon
   (`tartandrive_offroad_eval`) on the recording name and the nearest
   `observation.source_time` to its `timestamp` minus the recording's
   `source_time_origin` (in `meta/apairo_recordings.json`). A frame whose camera image is
-  missing is skipped, so `timestamp` (`frame_index / fps`) is not the source time.
+  missing is skipped, and so is one recorded while the INS had no solution, so `timestamp` (`frame_index / fps`) is not the source time.
 - The lidar *produces* the labels; it is not part of the published dataset.
 
 ## The traversability channel
@@ -153,7 +153,7 @@ lidar scan:
    nothing estimated. Pose sources (INS, lidar odometry, the release's SLAM)
    agree within 5-10 cm 10 m ahead and drift apart to 1.2-1.5 m (p95) at
    40 m; 15 m keeps 99% of the traversable pixels of a 40 m cap. A frame whose
-   scan has no INS pose (a hole in the INS rows, a jump beyond 20 m/s) is all
+   scan has no INS pose (a hole in the INS rows, no INS solution, a jump beyond 20 m/s) is all
    `255`;
 2. **Projection** — the scan projects into the rectified left camera
    (`LidarCameraProjection`; intrinsics = the multisense `P`, extrinsics
