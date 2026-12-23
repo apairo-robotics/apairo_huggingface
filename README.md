@@ -199,9 +199,11 @@ deleted). The older `apairo-fomo export` (LeRobot images + masks) remains
 for reference; its Basler-based product is withdrawn
 (`hub/fomo_dataset_card.md`). The export takes the Basler (regular 100 ms
 ticks) as its default camera (`--camera`); a camera whose measured cadence is
-not regular at the declared 10 fps is refused with a message, as
-`sim_amiad.export_fps` does, since LeRobot derives each timestamp from
-`frame_index / fps`.
+not the declared 10 fps is refused with a message, since LeRobot derives each
+timestamp from `frame_index / fps`. A missing frame (no scan, image or command)
+ends the episode and starts a new one; `meta/apairo_recordings.json` maps the
+episodes back to their trajectories, and a trajectory without a frame is skipped
+and named.
 
 ## RELLIS-3D: lidar labels and traversability in every image (in progress)
 

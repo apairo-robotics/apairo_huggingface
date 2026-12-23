@@ -177,3 +177,102 @@ def test_export_defaults_to_the_basler_and_refuses_an_irregular_camera(tmp_path,
     assert export.check_cadence(traj) == 10
     with pytest.raises(ValueError, match="zedx_left: irregular camera cadence"):
         real_to_lerobot([traj], "test/fomo", camera="zedx_left", root=tmp_path / "lr")
+
+
+def _episode_rows(root, repo_id):
+    """``{episode: [(image index k, LeRobot timestamp, state), ...]}`` of a written export."""
+    from lerobot.datasets.lerobot_dataset import LeRobotDataset
+
+    data = LeRobotDataset(repo_id, root=root)
+    episodes = {}
+    for i in range(data.num_frames):
+        row = data[i]
+        k = int(round(float(row["observation.images.front"].median()) * 255 / 6))
+        episodes.setdefault(int(row["episode_index"]), []).append(
+            (k, float(row["timestamp"]), row["observation.state"].numpy()))
+    return episodes
+
+
+def _check_gapless(episodes):
+    """Every LeRobot timestamp is its image's own instant, and each episode starts at the identity."""
+    for rows in episodes.values():
+        k0 = rows[0][0]
+        np.testing.assert_allclose(rows[0][2], [0, 0, 0, 0, 0, 0, 1], atol=1e-6)
+        for k, stamp, _ in rows:
+            assert stamp == pytest.approx((k - k0) * 0.1, abs=1e-3)
+
+
+def test_a_frame_without_command_cuts_the_episode(tmp_path, monkeypatch):
+    """A hole in the command log drops camera frames after the cadence check: the
+    later ones were stamped as if nothing was missing."""
+    pytest.importorskip("lerobot")
+    monkeypatch.setattr(export, "MIN_FUTURE_PATH", 0.0)
+    traj = tmp_path / "2024-11-21" / "red_synth"
+    _trajectory(traj)
+    log = traj / "metadata" / "cmd_velocity.csv"
+    header, *lines = log.read_text().splitlines(True)
+    log.write_text("".join([header] + [
+        line for line in lines if not T0 + 800_000 <= int(line.split(",")[0]) < T0 + 1_600_000]))
+    label_scans(traj)
+    label_images(traj)
+    export.to_lerobot([traj], "test/fomo", camera=config.CAMERA, root=tmp_path / "lr")
+    episodes = _episode_rows(tmp_path / "lr", "test/fomo")
+    _check_gapless(episodes)
+    ks = [[k for k, _, _ in rows] for rows in episodes.values()]
+    assert ks == [list(range(0, 9)), list(range(16, N_SCANS - 1))]
+    index = json.loads((tmp_path / "lr" / "meta" / "apairo_recordings.json").read_text())
+    assert index == [{"recording": "2024-11-21/red_synth", "episodes": [0, 1]}]
+
+
+def test_a_frame_without_mask_cuts_the_episode(tmp_path, monkeypatch):
+    """One camera frame without a scan (hence without a mask) refused the whole
+    export, every trajectory of it."""
+    pytest.importorskip("lerobot")
+    monkeypatch.setattr(export, "MIN_FUTURE_PATH", 0.0)
+    trajs = [tmp_path / "2024-11-21" / name for name in ("red_ok", "red_gap")]
+    for traj in trajs:
+        _trajectory(traj)
+        label_scans(traj)
+        label_images(traj)
+    mask = trajs[1] / config.TRAV_MASKS[config.CAMERA]
+    stamps = (mask / "timestamps.txt").read_text().splitlines(True)
+    sorted(mask.glob("*.png"))[10].unlink()
+    (mask / "timestamps.txt").write_text("".join(stamps[:10] + stamps[11:]))
+    export.to_lerobot(trajs, "test/fomo", camera=config.CAMERA, root=tmp_path / "lr")
+    episodes = _episode_rows(tmp_path / "lr", "test/fomo")
+    _check_gapless(episodes)
+    ks = [[k for k, _, _ in rows] for rows in episodes.values()]
+    assert ks == [list(range(N_SCANS - 1)), list(range(0, 10)), list(range(11, N_SCANS - 1))]
+    index = json.loads((tmp_path / "lr" / "meta" / "apairo_recordings.json").read_text())
+    assert [r["episodes"] for r in index] == [[0], [1, 2]]
+
+
+def test_dropped_frames_are_a_cadence_but_another_rate_is_not():
+    stamps = 1_000.0 + 0.1 * np.arange(20)
+    assert export.export_fps(np.delete(stamps, [5, 11, 12])) == 10
+    with pytest.raises(ValueError, match="irregular camera cadence"):
+        export.export_fps(1_000.0 + 0.2 * np.arange(20))        # a 5 fps camera
+    with pytest.raises(ValueError, match="irregular camera cadence"):
+        export.export_fps(np.sort(np.append(stamps, stamps[3])))  # a repeated stamp
+
+
+def test_a_trajectory_too_short_for_a_frame_is_skipped(tmp_path, monkeypatch, caplog):
+    """A trajectory shorter than MIN_FUTURE_PATH raised a bare StopIteration."""
+    pytest.importorskip("lerobot")
+    monkeypatch.setattr(export, "MIN_FUTURE_PATH", MIN_FUTURE_PATH)
+    long = tmp_path / "2024-11-21" / "red_long"
+    _trajectory(long)
+    short = [tmp_path / "2024-11-21" / name for name in ("red_short", "red_short_too")]
+    with monkeypatch.context() as patched:
+        patched.setitem(globals(), "N_SCANS", 10)                 # 1.6 m of path
+        for traj in short:
+            _trajectory(traj)
+    for traj in (long, *short):
+        label_scans(traj)
+        label_images(traj)
+    data = export.to_lerobot([short[0], long, short[1]], "test/fomo", camera=config.CAMERA,
+                             root=tmp_path / "lr")
+    assert data.meta.total_episodes == 1
+    assert "red_short" in caplog.text and "red_short_too" in caplog.text
+    with pytest.raises(ValueError, match="no trajectory has a frame"):
+        export.to_lerobot(short, "test/fomo", camera=config.CAMERA, root=tmp_path / "lr2")

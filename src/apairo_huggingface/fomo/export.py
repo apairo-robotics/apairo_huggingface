@@ -8,16 +8,22 @@ in force at that instant (``previous`` on the ~50 Hz ``cmd_velocity``), and
 the KISS-ICP pose *interpolated* at the image timestamp.
 
 The dataset declares ``FPS`` and LeRobot derives every timestamp from
-``frame_index / fps``, so a camera whose measured cadence is not regular at
-``FPS`` is refused (:func:`export_fps`), as the sim_amiad export does.
+``frame_index / fps``. A camera whose measured cadence is not ``FPS`` is refused
+(:func:`export_fps`); a frame that is dropped (no scan, hence no mask; no image;
+no command in force) ends the episode, and the next frame starts a new one, so
+no timestamp is ever off its image. ``meta/apairo_recordings.json`` maps the
+episodes back to their trajectories.
 
 Poses are re-expressed in ``base_link`` (+x forward) and relative to the first
-pose of the trajectory, so every episode starts at the identity.
+pose of the episode, so every episode starts at the identity.
 """
 
 from __future__ import annotations
 
 import csv
+import json
+import logging
+from itertools import chain
 from pathlib import Path
 
 import numpy as np
@@ -106,19 +112,27 @@ def environment(traj_dir: Path) -> np.ndarray:
     return np.array([snow_mm / 1000.0, temp_c], dtype=np.float32)
 
 
-def export_fps(stamps: np.ndarray, fps: int = FPS) -> int:
-    """``fps`` if the camera stamps (s) tick regularly at that rate, else raise.
+def _off_cadence(intervals: np.ndarray, fps: int = FPS) -> np.ndarray:
+    """Distance of each interval (s) to the nearest whole number (>= 1) of periods."""
+    steps = np.maximum(np.rint(intervals * fps), 1)
+    return np.abs(intervals - steps / fps)
 
-    Every interval must lie within ``CADENCE_TOLERANCE`` of ``1 / fps``: LeRobot
-    stamps frame ``i`` at ``i / fps``, so a dropped or irregular frame would put
-    every later timestamp off its image.
+
+def export_fps(stamps: np.ndarray, fps: int = FPS) -> int:
+    """``fps`` if the camera stamps (s) tick at that rate, else raise.
+
+    The median interval must lie within ``CADENCE_TOLERANCE`` of ``1 / fps``,
+    and every interval within it of a whole number of periods: LeRobot stamps
+    frame ``i`` at ``i / fps``. A dropped frame (two periods or more) is
+    accepted, :func:`episodes` cuts there; an irregular one is not.
     """
     stamps = np.sort(np.asarray(stamps, dtype=np.float64))
     if len(stamps) < 2:
         raise ValueError(f"{len(stamps)} camera frame(s): no interval to measure the fps from")
     dt = np.diff(stamps)
-    bad = int(np.argmax(np.abs(dt - 1.0 / fps)))
-    if abs(dt[bad] - 1.0 / fps) > CADENCE_TOLERANCE:
+    off = _off_cadence(dt, fps)
+    bad = int(np.argmax(off))
+    if off[bad] > CADENCE_TOLERANCE or abs(np.median(dt) - 1.0 / fps) > CADENCE_TOLERANCE:
         raise ValueError(
             f"irregular camera cadence: interval {dt[bad]:.6f} s after stamp {stamps[bad]:.6f} "
             f"vs {1.0 / fps:.6f} s for {fps} fps (tolerance {CADENCE_TOLERANCE} s, "
@@ -127,7 +141,7 @@ def export_fps(stamps: np.ndarray, fps: int = FPS) -> int:
 
 
 def check_cadence(traj_dir, camera: str = config.EXPORT_CAMERA) -> int:
-    """Refuse a trajectory whose ``camera`` is not regular at ``FPS``."""
+    """Refuse a trajectory whose ``camera`` does not tick at ``FPS`` (see :func:`export_fps`)."""
     path = Path(traj_dir) / config.TRAV_MASKS[camera] / "timestamps.txt"
     try:
         return export_fps(np.loadtxt(path, ndmin=1))
@@ -157,44 +171,56 @@ def image_key(camera: str) -> str:
     return "observation.images." + ("rear" if FOOTPRINT[camera] == "past" else "front")
 
 
-def frames(traj_dir, camera: str = config.EXPORT_CAMERA):
-    """Yield LeRobot frame dicts for one trajectory."""
+def episodes(traj_dir, camera: str = config.EXPORT_CAMERA):
+    """Yield the episodes of one trajectory, each an iterator of LeRobot frame
+    dicts over a run of exported images ``1 / FPS`` apart (within
+    ``CADENCE_TOLERANCE``)."""
     traj_dir = Path(traj_dir)
     sync = aligned(traj_dir, camera)
-    base_from_lidar = _base_from_lidar(traj_dir)
-    lidar_from_base = np.linalg.inv(base_from_lidar)
+    lidar_from_base = np.linalg.inv(_base_from_lidar(traj_dir))
     ds_poses, poses_ts = load_poses(open_trajectory(traj_dir, [config.POSES]))
     path = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(ds_poses[:, :3, 3], axis=0), axis=1))])
-    origin = None
     env = environment(traj_dir)
-    stale = np.abs(sync.time_offsets(camera)) > 1e-3
-    for k in range(len(sync)):
-        if stale[k]:
-            continue
-        sample = sync[k]
-        t = float(sample.timestamp)
-        here = np.interp(t, poses_ts, path)
-        # The mask of a forward camera needs path ahead, the rear one path behind.
-        if (here if FOOTPRINT[camera] == "past" else path[-1] - here) < MIN_FUTURE_PATH:
-            continue
-        world_base = np.asarray(sample.data[config.POSES]) @ lidar_from_base
-        if origin is None:
-            origin = np.linalg.inv(world_base)
-        pose = origin @ world_base
-        image = Image.fromarray(np.asarray(sample.data[camera])[..., :3])  # ZED PNGs are RGBA
-        mask = np.asarray(sample.data[config.TRAV_MASKS[camera]])
-        if mask.ndim == 3:
-            mask = mask[..., 0]
-        size = (image.width // DOWNSCALE, image.height // DOWNSCALE)
-        mask_small = np.asarray(Image.fromarray(mask).resize(size, Image.NEAREST))
-        yield {
-            image_key(camera): np.asarray(image.resize(size, Image.BILINEAR)),
-            "observation.traversability_mask": np.repeat(mask_small[:, :, None], 3, axis=2),
-            "observation.state": np.concatenate([pose[:3, 3], _quat_xyzw(pose[:3, :3])]).astype(np.float32),
-            "observation.environment": env,
-            "action": np.asarray(sample.data["cmd_velocity"], dtype=np.float32),
-            "task": TASK,
-        }
+    stamps = np.asarray(sync.reference_timestamps, dtype=np.float64)
+    here = np.interp(stamps, poses_ts, path)
+    # The mask of a forward camera needs path ahead, the rear one path behind.
+    ahead = here if FOOTPRINT[camera] == "past" else path[-1] - here
+    kept = np.flatnonzero((np.abs(sync.time_offsets(camera)) <= 1e-3) & (ahead >= MIN_FUTURE_PATH))
+    if not len(kept):
+        return
+    cuts = np.flatnonzero(np.abs(np.diff(stamps[kept]) - 1.0 / FPS) > CADENCE_TOLERANCE) + 1
+
+    def episode(indices):
+        origin = None
+        for k in indices:
+            sample = sync[int(k)]
+            world_base = np.asarray(sample.data[config.POSES]) @ lidar_from_base
+            if origin is None:
+                origin = np.linalg.inv(world_base)
+            pose = origin @ world_base
+            image = Image.fromarray(np.asarray(sample.data[camera])[..., :3])  # ZED PNGs are RGBA
+            mask = np.asarray(sample.data[config.TRAV_MASKS[camera]])
+            if mask.ndim == 3:
+                mask = mask[..., 0]
+            size = (image.width // DOWNSCALE, image.height // DOWNSCALE)
+            mask_small = np.asarray(Image.fromarray(mask).resize(size, Image.NEAREST))
+            yield {
+                image_key(camera): np.asarray(image.resize(size, Image.BILINEAR)),
+                "observation.traversability_mask": np.repeat(mask_small[:, :, None], 3, axis=2),
+                "observation.state": np.concatenate([pose[:3, 3], _quat_xyzw(pose[:3, :3])]).astype(np.float32),
+                "observation.environment": env,
+                "action": np.asarray(sample.data["cmd_velocity"], dtype=np.float32),
+                "task": TASK,
+            }
+
+    for indices in np.split(kept, cuts):
+        yield episode(indices)
+
+
+def frames(traj_dir, camera: str = config.EXPORT_CAMERA):
+    """Yield the LeRobot frame dicts of one trajectory, episode after episode."""
+    for episode in episodes(traj_dir, camera):
+        yield from episode
 
 
 def features(height: int, width: int, camera: str = config.EXPORT_CAMERA) -> dict:
@@ -216,23 +242,39 @@ def features(height: int, width: int, camera: str = config.EXPORT_CAMERA) -> dic
 
 def to_lerobot(traj_dirs, repo_id: str, *, camera: str = config.EXPORT_CAMERA, root=None,
                push: bool = False):
-    """Write the trajectories to a LeRobotDataset (one episode each)."""
+    """Write the trajectories to a LeRobotDataset.
+
+    One episode per trajectory, cut where an exported frame is missing (see
+    :func:`episodes`); a trajectory without any frame is skipped and named."""
     traj_dirs = [Path(t) for t in traj_dirs]
     for traj in traj_dirs:
         check_cadence(traj, camera)
     from lerobot.datasets.lerobot_dataset import LeRobotDataset
 
-    probe = next(frames(traj_dirs[0], camera))
-    h, w, _ = probe[image_key(camera)].shape
+    first = {traj: next(frames(traj, camera), None) for traj in traj_dirs}
+    empty = [f"{t.parent.name}/{t.name}" for t, frame in first.items() if frame is None]
+    if empty:
+        logging.warning("skipping %d trajectories without a frame (less than %g m of path): %s",
+                        len(empty), MIN_FUTURE_PATH, ", ".join(empty))
+    kept = [t for t, frame in first.items() if frame is not None]
+    if not kept:
+        raise ValueError(f"no trajectory has a frame with {MIN_FUTURE_PATH:g} m of path to label")
+    h, w, _ = first[kept[0]][image_key(camera)].shape
     dataset = LeRobotDataset.create(
         repo_id=repo_id, fps=FPS, features=features(h, w, camera),
         robot_type=ROBOT_TYPE, root=root,
     )
-    for traj in traj_dirs:
-        for frame in frames(traj, camera):
-            dataset.add_frame(frame)
-        dataset.save_episode()
+    index = []
+    for traj in kept:
+        first_episode = dataset.meta.total_episodes
+        for episode in episodes(traj, camera):
+            for frame in episode:
+                dataset.add_frame(frame)
+            dataset.save_episode()
+        index.append({"recording": f"{traj.absolute().parent.name}/{traj.absolute().name}",
+                      "episodes": list(range(first_episode, dataset.meta.total_episodes))})
     dataset.finalize()
+    (Path(dataset.root) / "meta" / "apairo_recordings.json").write_text(json.dumps(index, indent=2))
     if push:
         dataset.push_to_hub()
     return dataset
