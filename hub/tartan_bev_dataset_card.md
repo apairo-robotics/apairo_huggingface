@@ -32,7 +32,7 @@ an asynchronous multi-rate recording, zipping scans with their poses,
 materialising three derived channels with recipe-hashed reuse, putting the
 camera and the command on the scan clock -- is
 [apairo](https://github.com/apairo-robotics/apairo)
-(DOI [10.5281/zenodo.23768995](https://doi.org/10.5281/zenodo.23768995)).
+(DOI [10.5281/zenodo.22248230](https://doi.org/10.5281/zenodo.22248230)).
 Source: `apairo_huggingface.tartan_bev` (`apairo-tartan-bev`), in
 [apairo_huggingface](https://github.com/apairo-robotics/apairo_huggingface).
 
@@ -255,8 +255,8 @@ apairo (the pipeline):
   title={apairo: a unified loader for robotics sensor datasets},
   author={Bresset, Augustin},
   year={2026},
-  version={0.9.0},
-  doi={10.5281/zenodo.23768995},
+  version={0.11.0},
+  doi={10.5281/zenodo.22248230},
   url={https://github.com/apairo-robotics/apairo}
 }
 ```

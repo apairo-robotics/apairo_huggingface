@@ -142,9 +142,9 @@ noise of about 2% over a few metres, not from a clock offset.
   Snow depth is the raw logger mean and can be very slightly negative in
   summer (sensor noise, about -0.002 m); the table above clips it at 0.
 - LeRobot `timestamp` is `frame_index / fps`. A camera frame with no lidar scan
-  within 50 ms has no mask and is skipped, so a few real gaps are hidden:
-  about 50 frames (0.2-0.3 s each) on 2025-04-15, 5 on 2025-11-03, none
-  elsewhere.
+  within 50 ms has no mask and is skipped, so the withdrawn export hid a few
+  real gaps: about 50 frames (0.2-0.3 s each) on 2025-04-15, 5 on 2025-11-03,
+  none elsewhere. The current export cuts the episode there.
 
 ## How the masks are built
 
@@ -186,13 +186,21 @@ The FoMo tree is read as-is through an apairo declaration passed at load time
 only the derived channels and apairo's `.apairo/` registry are written into
 it.
 
+The feature table, the frame counts and the episode list above describe the
+withdrawn export. The current `apairo-fomo export` writes something else: the
+Basler image is `observation.images.rear`; its mask carries the *past*
+footprint, so the frames dropped are those of the first 10 m of path, not the
+last; and a missing frame (no scan, image or command) ends the episode and
+starts a new one, so a trajectory can give several episodes
+(`meta/apairo_recordings.json` maps them back).
+
 ```bash
 pip install "apairo-huggingface @ git+https://github.com/apairo-robotics/apairo_huggingface@feature/fomo"
 
 # fetch + odometry + labels + ATE, for the red trajectory of every deployment
 apairo-fomo run --root /data/fomo --color red --drop-lidar
 
-# one LeRobotDataset, one episode per trajectory (export.EXCLUDED left out)
+# one LeRobotDataset, episodes cut at missing frames (saturated cameras left out)
 apairo-fomo export /data/fomo --repo-id apairo-robotics/fomo_traversability --out /data/fomo_lerobot
 ```
 
@@ -213,7 +221,8 @@ sync = RawDataset(traj, declare=declaration(),
 [apairo_huggingface](https://github.com/apairo-robotics/apairo_huggingface)
 (this exporter, branch `feature/fomo`) -
 [apairo](https://github.com/apairo-robotics/apairo) (the data layer,
-[doi:10.5281/zenodo.23768995](https://doi.org/10.5281/zenodo.23768995)) -
+version 0.11.0,
+[doi:10.5281/zenodo.22248230](https://doi.org/10.5281/zenodo.22248230)) -
 [github.com/apairo-robotics](https://github.com/apairo-robotics).
 
 ## Source data
