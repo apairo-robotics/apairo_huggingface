@@ -161,9 +161,14 @@ def label_sequence(root, seq: str, out_root, *, overwrite: bool = False,
     """Write ``sem_mask`` and ``trav_mask`` for every image of one sequence."""
     t0 = time.time()
     view = make_view(root, seq, out_root)
-    if (view / config.TRAV_MASK / "timestamps.txt").exists() and not overwrite:
-        logger.info("%s: masks exist, skipping", seq)
-        return {}
+    done = view / config.TRAV_MASK / "timestamps.txt"
+    if done.exists() and not overwrite:
+        # A ``limit`` run leaves a partial channel: done only if it covers this request.
+        images = len(open_view(view, [config.CAMERA]).timestamps[config.CAMERA])
+        wanted = images if limit is None else min(limit, images)
+        if len(np.loadtxt(done, ndmin=1)) >= wanted:
+            logger.info("%s: masks exist, skipping", seq)
+            return {}
     for name in (config.SEM_MASK, config.TRAV_MASK):
         try:
             RawDataset.remove_channel(view, name, data=True)

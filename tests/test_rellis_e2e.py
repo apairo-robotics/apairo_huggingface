@@ -97,3 +97,17 @@ def test_lerobot_round_trip(labelled, tmp_path):
     assert report["frames_with_label_2d"] == N // 2
     assert report["values"]["observation.traversability_mask"] == [0, 1, 255]
     assert report["item0_shapes"]["observation.images.front"] == (3, 600, 960)
+
+
+def test_a_limited_run_does_not_count_as_the_sequence_done(tmp_path):
+    """``process --limit`` wrote a partial channel that a later full ``process`` took
+    as complete and skipped."""
+    root, out = tmp_path / "src", tmp_path / "out"
+    _rellis_tree(root)
+    assert label_sequence(root, SEQ, out, limit=3)["images"] == 3
+    assert label_sequence(root, SEQ, out, limit=3) == {}
+    assert label_sequence(root, SEQ, out, limit=2) == {}
+    assert label_sequence(root, SEQ, out)["images"] == N
+    assert label_sequence(root, SEQ, out) == {}
+    assert label_sequence(root, SEQ, out, limit=3) == {}
+    assert len(list(frames(root, out / SEQ, lidar_splits(root)))) == N
