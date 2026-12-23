@@ -72,7 +72,8 @@ def test_corridor_handles_near_stationary_trajectory():
     # no corridor, no crash (np.gradient needs at least two samples).
     from apairo_huggingface.labeling import corridor_edges, corridor_mask
 
-    traj = np.array([[0.0, 0.0, 0.0], [0.1, 0.0, 0.0]])
+    traj = np.tile(np.eye(4), (2, 1, 1))
+    traj[1, 0, 3] = 0.1
     left, right = corridor_edges(traj, 0, max_path=40.0, half_width=0.8, ground_offset=-1.77)
     assert len(left) == 0 and len(right) == 0
 
@@ -91,3 +92,37 @@ def test_relabel_skips_unless_overwrite(seq):
 
     assert label_sequence(seq, overwrite=True) is True
     np.testing.assert_array_equal(before, _mask(seq))  # deterministic pipeline
+
+
+def test_overwrite_recomputes_the_ins_poses(seq):
+    """Review 2026-12-09: ``overwrite=True`` relabeled from the ins_poses of the
+    previous run, so a changed gps_odom (or constant) never reached the mask."""
+    label_sequence(seq)
+    odom = seq / "gps_odom" / "odometry.npy"
+    rows = np.load(odom)
+    rows[:, 0] = 0.0  # the vehicle no longer moves
+    np.save(odom, rows)
+
+    assert label_sequence(seq, overwrite=True) is True
+
+    poses = np.stack([np.load(f) for f in sorted((seq / config.POSES).glob("*.npy"))])
+    np.testing.assert_allclose(poses[:, 0, 3], poses[0, 0, 3])
+
+
+def test_corridor_lies_on_the_ground_under_a_tilted_vehicle():
+    """Review 2026-12-09: the corridor was drawn ``POSE_HEIGHT`` below the pose along
+    the world z, which is the vehicle's own z at the first scan, not the gravity:
+    on a vehicle rolled by 14 deg it came out about 0.4 m beside the wheels."""
+    from apairo_huggingface.labeling import corridor_edges
+
+    roll = np.radians(14.0)
+    poses = np.tile(np.eye(4), (60, 1, 1))
+    poses[:, 1:3, 1:3] = [[np.cos(roll), -np.sin(roll)], [np.sin(roll), np.cos(roll)]]
+    poses[:, 0, 3] = np.arange(60) * 0.5
+
+    left, right = corridor_edges(poses, 0, max_path=15.0, half_width=0.8, ground_offset=-1.77)
+
+    expected_centre = np.column_stack([left[:, 0], np.zeros(len(left)), np.zeros(len(left))])
+    expected_centre[:, :] += poses[0, :3, :3] @ [0.0, 0.0, -1.77]
+    np.testing.assert_allclose((left + right) / 2, expected_centre, atol=1e-9)
+    np.testing.assert_allclose(np.linalg.norm(left - right, axis=1), 1.6)

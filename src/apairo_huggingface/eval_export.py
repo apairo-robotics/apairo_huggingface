@@ -13,6 +13,7 @@ the point cloud itself; nothing on the Hub does. See docs/eval_benchmark.md.
 
 from __future__ import annotations
 
+import tempfile
 from pathlib import Path
 
 import numpy as np
@@ -91,7 +92,12 @@ def to_eval_dataset(root, repo_id: str, *, push: bool = False):
         for seq_dir in load_eval_sequences(root):
             yield from eval_rows(seq_dir)
 
-    dataset = datasets.Dataset.from_generator(generator, features=_eval_features())
+    # A fresh cache per build: datasets fingerprints the generator, not the files
+    # it reads, so a shared cache would serve the labels of the previous build.
+    with tempfile.TemporaryDirectory(prefix="apairo_eval_") as cache_dir:
+        dataset = datasets.Dataset.from_generator(
+            generator, features=_eval_features(), cache_dir=cache_dir, keep_in_memory=True
+        )
     if push:
         dataset.push_to_hub(repo_id)
     return dataset
