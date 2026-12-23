@@ -12,7 +12,7 @@ dependencies = [
     "apairo>=0.11",
     "apairo_preprocess>=0.4",
     "apairo_transform>=0.3.1",
-    "lerobot>=0.4.0",
+    "lerobot[dataset]>=0.4.0",   # the extra exists from 0.6; before, `datasets` is a base dependency
     "datasets>=4.0",
     "numpy",
     "Pillow",
