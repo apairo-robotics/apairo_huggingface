@@ -23,7 +23,6 @@ from __future__ import annotations
 import csv
 import json
 import logging
-from itertools import chain
 from pathlib import Path
 
 import numpy as np

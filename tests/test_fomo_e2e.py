@@ -219,7 +219,7 @@ def test_a_frame_without_command_cuts_the_episode(tmp_path, monkeypatch):
     episodes = _episode_rows(tmp_path / "lr", "test/fomo")
     _check_gapless(episodes)
     ks = [[k for k, _, _ in rows] for rows in episodes.values()]
-    assert ks == [list(range(0, 9)), list(range(16, N_SCANS - 1))]
+    assert ks == [list(range(9)), list(range(16, N_SCANS - 1))]
     index = json.loads((tmp_path / "lr" / "meta" / "apairo_recordings.json").read_text())
     assert index == [{"recording": "2024-11-21/red_synth", "episodes": [0, 1]}]
 
@@ -242,7 +242,7 @@ def test_a_frame_without_mask_cuts_the_episode(tmp_path, monkeypatch):
     episodes = _episode_rows(tmp_path / "lr", "test/fomo")
     _check_gapless(episodes)
     ks = [[k for k, _, _ in rows] for rows in episodes.values()]
-    assert ks == [list(range(N_SCANS - 1)), list(range(0, 10)), list(range(11, N_SCANS - 1))]
+    assert ks == [list(range(N_SCANS - 1)), list(range(10)), list(range(11, N_SCANS - 1))]
     index = json.loads((tmp_path / "lr" / "meta" / "apairo_recordings.json").read_text())
     assert [r["episodes"] for r in index] == [[0], [1, 2]]
 
